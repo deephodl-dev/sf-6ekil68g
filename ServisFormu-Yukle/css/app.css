@@ -100,3 +100,6 @@ tfoot td{font-weight:700;border-bottom:0}
 .swipe .banner{margin:0;background:color-mix(in srgb,var(--red) 12%,var(--paper));background:var(--paper);background-image:linear-gradient(color-mix(in srgb,var(--red) 12%,transparent),color-mix(in srgb,var(--red) 12%,transparent))}
 .swdel{position:absolute;top:0;right:0;bottom:0;width:96px;border-radius:0;background:var(--red);color:#fff;font-size:17px}
 .icon{padding:0;width:44px;flex:none;color:var(--mute)}
+.upd{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:35;background:#15181c;color:#fff;border-radius:14px;
+  padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.upd[hidden]{display:none}.upd button{background:var(--red);color:#fff}

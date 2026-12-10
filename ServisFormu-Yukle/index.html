@@ -36,12 +36,26 @@
 </nav>
 <div id="modal" class="modal" hidden><div class="box" role="dialog" aria-modal="true"></div></div>
 <div id="toast" class="toast" role="status"></div>
+<div id="upd" class="upd" hidden>Yeni sürüm hazır <button id="updBtn">Yenile</button></div>
 <script src="js/lib.js"></script>
 <script src="js/store.js"></script>
 <script src="js/pdf.js"></script>
 <script src="js/app.js"></script>
 <script>
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    check();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }).catch(() => {});
+  let had = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    document.getElementById('upd').hidden = false;
+  });
+  document.getElementById('updBtn').onclick = () => location.reload();
+}
 </script>
 </body>
 </html>
