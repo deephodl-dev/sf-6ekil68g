@@ -120,7 +120,35 @@ var Lib = (function () {
       m[1]++; m[2] += tv.bakimSum; m[3] += tv.parcaSum;
       months.set(k, m);
     }
-    return { ziyaretler: z, ozet, aylik: [['Ay', 'Ziyaret', 'Bakım', 'Parça']].concat([...months.values()]) };
+    const km = byMerkez(sorted);
+    const kurslar = [['Kurs Merkezi', 'Sınıf sayısı', 'Ziyaret', 'Bakım', 'Parça']]
+      .concat(km.map(r => [r.merkez, r.siniflar, r.visits, r.bakim, r.parca]));
+    kurslar.push(['TOPLAM', km.reduce((a, r) => a + r.siniflar, 0), t.visits, t.bakimSum, t.parcaSum]);
+    ozet.unshift(['Kurs merkezi sayısı', km.length]);
+    return { ziyaretler: z, ozet, kurslar, aylik: [['Ay', 'Ziyaret', 'Bakım', 'Parça']].concat([...months.values()]) };
+  }
+
+  function pdfName(v) {
+    const clean = x => String(x || '').trim().replace(/[\\/:*?"<>|]/g, '-');
+    const parts = [clean(v.merkez) + ' Kurs Merkezi'];
+    if (clean(v.sinif)) parts.push(clean(v.sinif));
+    parts.push(fmtDate(v.date));
+    return parts.join(' - ') + '.pdf';
+  }
+
+  function byMerkez(visits) {
+    const m = new Map();
+    for (const v of visits) {
+      const name = String(v.merkez || '').trim(), key = name.toLocaleLowerCase('tr');
+      const r = m.get(key) || { merkez: name, sinifSet: new Set(), visits: 0, bakim: 0, parca: 0 };
+      const sn = String(v.sinif || '').trim().toLocaleLowerCase('tr');
+      if (sn) r.sinifSet.add(sn);
+      const t = totals([v]);
+      r.visits++; r.bakim += t.bakimSum; r.parca += t.parcaSum;
+      m.set(key, r);
+    }
+    return [...m.values()].map(r => ({ merkez: r.merkez, siniflar: r.sinifSet.size, visits: r.visits, bakim: r.bakim, parca: r.parca }))
+      .sort((a, b) => b.visits - a.visits || a.merkez.localeCompare(b.merkez, 'tr'));
   }
 
   function fillIntro(tpl, merkez, sinif) {
@@ -176,5 +204,5 @@ var Lib = (function () {
     return { added, skipped };
   }
 
-  return { IZMIT_PLACE, newDraft, validate, totals, excelSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName };
+  return { IZMIT_PLACE, newDraft, validate, totals, excelSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez };
 })();

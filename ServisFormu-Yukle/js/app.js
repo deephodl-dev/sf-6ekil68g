@@ -71,7 +71,7 @@
     if (initial) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, r.width, r.height); im.src = initial; }
     let down = false, last;
     const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    cv.onpointerdown = e => { down = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} last = pt(e); g.beginPath(); g.arc(last[0], last[1], 1.2, 0, 7); g.fill(); };
+    cv.onpointerdown = e => { if (document.activeElement && document.activeElement !== cv) document.activeElement.blur(); down = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} last = pt(e); g.beginPath(); g.arc(last[0], last[1], 1.2, 0, 7); g.fill(); };
     cv.onpointermove = e => { if (!down) return; const p = pt(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; };
     cv.onpointerup = cv.onpointercancel = () => {
       if (!down) return; down = false;
@@ -268,7 +268,7 @@
       const b = e.currentTarget; b.disabled = true; b.textContent = 'PDF hazırlanıyor…';
       try {
         const blob = await Pdf.render(v, Store.getPhoto);
-        await share(blob, `Bakim-Tutanagi_${Lib.safeName(v.merkez)}_${v.date}.pdf`);
+        await share(blob, Lib.pdfName(v));
       } catch (err) { toast('PDF oluşturulamadı: ' + (err.message || err)); }
       b.disabled = false; b.textContent = "PDF'i oluştur ve paylaş";
     };
@@ -289,13 +289,17 @@
     const vs = visits.filter(v => (!f.from || v.date >= f.from) && (!f.to || v.date <= f.to) && (!f.place || v.placeId === f.place));
     const t = Lib.totals(vs);
     const bars = (m, cls) => { const max = Math.max(1, ...m.values()); return [...m].sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="bar ${cls}"><span>${esc(n)}</span><b>${c}</b><i><s style="width:${(c / max * 100).toFixed(1)}%"></s></i></div>`).join('') || '<p class="muted">Kayıt yok</p>'; };
-    main.innerHTML = `<h1>Özet</h1>
+    const km = Lib.byMerkez(vs);
+    main.innerHTML = `<h1>Toplam tablo</h1>
       <div class="card grid"><div><label class="f">Başlangıç</label><input type="date" id="from" value="${esc(f.from || '')}"></div>
         <div><label class="f">Bitiş</label><input type="date" id="to" value="${esc(f.to || '')}"></div>
         ${places.length > 1 ? `<div><label class="f">Yer</label><select id="fplace"><option value="">Hepsi</option>${places.map(p => `<option value="${esc(p.id)}"${p.id === f.place ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}</div>
       <div style="height:12px"></div>
-      <div class="tiles"><div class="tile"><b>${t.visits}</b><span>ziyaret</span></div><div class="tile"><b>${t.bakimSum}</b><span>bakılan makine</span></div><div class="tile"><b>${t.parcaSum}</b><span>değişen parça</span></div></div>
+      <div class="tiles"><div class="tile"><b>${km.length}</b><span>kurs merkezi</span></div><div class="tile"><b>${t.visits}</b><span>ziyaret</span></div><div class="tile"><b>${t.bakimSum}</b><span>bakılan makine</span></div><div class="tile"><b>${t.parcaSum}</b><span>değişen parça</span></div></div>
       <button class="primary big" id="xl" style="margin-top:14px"${vs.length ? '' : ' disabled'}>Excel'e aktar</button>
+      <h2>KURS MERKEZLERİ</h2><div class="card scroll" style="padding:4px 0">${km.length ? `<table id="kurslar"><thead><tr><th>Kurs merkezi</th><th>Sınıf</th><th>Ziyaret</th><th>Bakım</th><th>Parça</th></tr></thead>
+        <tbody>${km.map(r => `<tr><td>${esc(r.merkez)}</td><td>${r.siniflar}</td><td>${r.visits}</td><td>${r.bakim}</td><td>${r.parca}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Toplam</td><td>${km.reduce((a, r) => a + r.siniflar, 0)}</td><td>${t.visits}</td><td>${t.bakimSum}</td><td>${t.parcaSum}</td></tr></tfoot></table>` : '<p class="muted pad" style="margin:0">Kayıt yok</p>'}</div>
       <h2>BAKIMLAR</h2><div class="card">${bars(t.bakim, '')}</div>
       <h2>PARÇA DEĞİŞİMLERİ</h2><div class="card">${bars(t.parca, 'p')}</div>`;
     const upd = () => { sessionStorage.setItem('sf', JSON.stringify({ from: $('#from').value, to: $('#to').value, place: $('#fplace') ? $('#fplace').value : '' })); vSum(); };
@@ -307,6 +311,7 @@
         const s = Lib.excelSheets(vs), wb = XLSX.utils.book_new();
         const add = (aoa, name, widths) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = widths; XLSX.utils.book_append_sheet(wb, ws, name); };
         add(s.ziyaretler, 'Ziyaretler', s.ziyaretler[0].map((h, i) => ({ wch: i < 6 ? 18 : Math.min(28, Math.max(10, h.length * 0.8)) })));
+        add(s.kurslar, 'Kurslar', [{ wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]);
         add(s.ozet, 'Özet', [{ wch: 24 }, { wch: 32 }, { wch: 10 }]);
         add(s.aylik, 'Aylık', [{ wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]);
         const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -410,6 +415,11 @@
     };
     try { const est = await navigator.storage.estimate(); $('#usage').textContent = `Kullanılan alan: ${(est.usage / 1048576).toFixed(1)} MB`; } catch (e) {}
   }
+
+  // ---------- klavye açıkken alt menü gizlensin ----------
+  const typing = el => el && el.matches && el.matches('input:not([type=file]):not([type=date]),textarea,select');
+  document.addEventListener('focusin', e => { if (typing(e.target)) document.body.classList.add('kb'); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement)) document.body.classList.remove('kb'); }, 120));
 
   // ---------- açılış ----------
   document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
