@@ -49,7 +49,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;min-height:44px;p
 .cam svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.8}
 .cam input{display:none}
 .sig{display:grid;gap:8px}
-.padc{width:100%;height:170px;background:#fff;border:1px solid var(--line);border-radius:10px;touch-action:none;display:block}
+.padc{width:100%;height:190px;background:#fff;border:1px solid var(--line);border-radius:10px;touch-action:none;display:block}
 .sigimg{background:#fff;border-radius:10px;border:1px solid var(--line);height:110px;display:flex;align-items:center;justify-content:center}
 .sigimg img{max-height:100px;max-width:90%}
 .req{color:var(--red)}

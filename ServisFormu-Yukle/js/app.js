@@ -66,20 +66,85 @@
   function sigPad(cv, initial, onChange) {
     const dpr = Math.max(1, window.devicePixelRatio || 1), r = cv.getBoundingClientRect();
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    const g = cv.getContext('2d'); g.scale(dpr, dpr);
-    g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
-    if (initial) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, r.width, r.height); im.src = initial; }
-    let down = false, last;
-    const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    cv.onpointerdown = e => { if (document.activeElement && document.activeElement !== cv) document.activeElement.blur(); down = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} last = pt(e); g.beginPath(); g.arc(last[0], last[1], 1.2, 0, 7); g.fill(); };
-    cv.onpointermove = e => { if (!down) return; const p = pt(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; };
-    cv.onpointerup = cv.onpointercancel = () => {
-      if (!down) return; down = false;
-      const o = document.createElement('canvas'); o.width = 600; o.height = Math.round(600 * r.height / r.width);
-      o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height);
-      onChange(o.toDataURL('image/png'));
+    const g = cv.getContext('2d', { desynchronized: true }); g.scale(dpr, dpr);
+    const INK = '#1638b8', MAXW = 3.4, MINW = 1.1, EXPORT = 3;
+    let strokes = [], cur = null, base = null;
+
+    // Kayıtlı imzayı alana sığdırarak çiz (oran korunur)
+    function drawBase(ctx, k) {
+      if (!base) return;
+      const s = Math.min(r.width / base.width, r.height / base.height);
+      const w = base.width * s, h = base.height * s;
+      ctx.drawImage(base, ((r.width - w) / 2) * k, ((r.height - h) / 2) * k, w * k, h * k);
+    }
+    if (initial) { const im = new Image(); im.onload = () => { base = im; drawBase(g, 1); }; im.src = initial; }
+
+    // İki nokta arası yumuşak kavis; kalınlık hıza göre
+    function seg(ctx, p0, p1, p2, k) {
+      const m1 = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }, m2 = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      ctx.lineWidth = ((p1.w + p2.w) / 2) * k;
+      ctx.beginPath(); ctx.moveTo(m1.x * k, m1.y * k); ctx.quadraticCurveTo(p1.x * k, p1.y * k, m2.x * k, m2.y * k); ctx.stroke();
+    }
+    function dot(ctx, p, k) { ctx.beginPath(); ctx.arc(p.x * k, p.y * k, (p.w / 2) * k, 0, 7); ctx.fill(); }
+    function style(ctx) { ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.fillStyle = INK; }
+    function drawStroke(ctx, st, k) {
+      if (st.length === 1) { dot(ctx, st[0], k); return; }
+      for (let i = 0; i < st.length - 1; i++) seg(ctx, st[Math.max(0, i - 1)], st[i], st[i + 1], k);
+      const a = st[st.length - 2], b = st[st.length - 1];
+      ctx.lineWidth = b.w * k; ctx.beginPath(); ctx.moveTo((a.x + b.x) / 2 * k, (a.y + b.y) / 2 * k); ctx.lineTo(b.x * k, b.y * k); ctx.stroke();
+    }
+    style(g);
+
+    function add(e) {
+      const bx = cv.getBoundingClientRect(), p = { x: e.clientX - bx.left, y: e.clientY - bx.top, t: e.timeStamp || performance.now() };
+      const last = cur[cur.length - 1];
+      if (last) {
+        const d = Math.hypot(p.x - last.x, p.y - last.y);
+        if (d < 0.6) return;
+        const v = d / Math.max(1, p.t - last.t);
+        p.w = last.w * 0.65 + Math.max(MINW, Math.min(MAXW, MAXW - v * 1.4)) * 0.35;
+      } else p.w = (MAXW + MINW) / 2;
+      cur.push(p);
+      const n = cur.length;
+      if (n >= 3) seg(g, cur[n - 3], cur[n - 2], cur[n - 1], 1);
+      else if (n === 2) { g.lineWidth = p.w; g.beginPath(); g.moveTo(cur[0].x, cur[0].y); g.lineTo((cur[0].x + p.x) / 2, (cur[0].y + p.y) / 2); g.stroke(); }
+    }
+
+    // Yüksek çözünürlükte yeniden çiz, boşlukları kırp
+    function exportSig() {
+      if (!strokes.length && !base) return '';
+      const c = document.createElement('canvas'); c.width = Math.round(r.width * EXPORT); c.height = Math.round(r.height * EXPORT);
+      const x = c.getContext('2d'); style(x);
+      drawBase(x, EXPORT);
+      for (const st of strokes) drawStroke(x, st, EXPORT);
+      const px = x.getImageData(0, 0, c.width, c.height).data;
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let yy = 0; yy < c.height; yy++) for (let xx = 0; xx < c.width; xx++) {
+        if (px[(yy * c.width + xx) * 4 + 3] > 8) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+      }
+      if (x1 < 0) return '';
+      const m = 8 * EXPORT; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+      const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+      o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+      return o.toDataURL('image/png');
+    }
+
+    cv.onpointerdown = e => {
+      if (document.activeElement && document.activeElement !== cv) document.activeElement.blur();
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      cur = []; add(e); dot(g, cur[0], 1);
     };
-    return { clear() { g.clearRect(0, 0, r.width, r.height); onChange(''); } };
+    cv.onpointermove = e => {
+      if (!cur) return;
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const ev of (evs.length ? evs : [e])) add(ev);
+    };
+    cv.onpointerup = cv.onpointercancel = () => {
+      if (!cur) return;
+      strokes.push(cur); cur = null;
+      onChange(exportSig());
+    };
+    return { clear() { g.clearRect(0, 0, r.width, r.height); strokes = []; base = null; onChange(''); } };
   }
 
   // ---------- fotoğraf ----------
