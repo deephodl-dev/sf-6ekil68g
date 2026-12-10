@@ -128,7 +128,8 @@
     const vs = visits.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))
       .filter(v => !q || [v.merkez, v.sinif, v.teacherName, v.place && v.place.name].join(' ').toLocaleLowerCase('tr').includes(q));
     let html = '';
-    if (draft) html += `<div class="banner"><div><b>Yarım kalan form</b><br><span class="small">${esc(draft.merkez || 'Kurs merkezi yazılmadı')} · ${Lib.fmtDate(draft.date)}</span></div><button class="primary" data-go="new">Devam et</button></div>`;
+    if (draft) html += `<div class="swipe" id="draftRow"><button class="swdel">Sil</button><div class="banner"><div style="flex:1"><b>Yarım kalan form</b><br><span class="small">${esc(draft.merkez || 'Kurs merkezi yazılmadı')} · ${Lib.fmtDate(draft.date)}</span></div>
+      <button class="ghost icon" id="draftDel" aria-label="Taslağı sil"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button><button class="primary" data-go="new">Devam et</button></div></div>`;
     html += `<h1>Formlar</h1><input type="search" id="q" placeholder="Kurs merkezi, sınıf, öğretmen ara" value="${esc(sessionStorage.getItem('q') || '')}">`;
     if (!visits.length) html += `<div class="card" style="margin-top:14px"><b>Henüz kayıtlı form yok.</b><p class="muted">Kursa gittiğinde alttaki <b>Yeni Form</b> düğmesine bas. Formu doldur, öğretmene imzalat, fotoğraf çek, kaydet.</p><button class="primary big" data-go="new">Yeni Form</button></div>`;
     let month = '', open = false;
@@ -144,6 +145,47 @@
     main.innerHTML = html;
     $('#q').oninput = e => { sessionStorage.setItem('q', e.target.value); const pos = e.target.selectionStart; vList(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
     $$('.it', main).forEach(el => el.onclick = () => go('detail', el.dataset.id));
+    const row = $('#draftRow');
+    if (row) {
+      $('#draftDel').onclick = () => discardDraft();
+      $('.swdel', row).onclick = () => discardDraft();
+      swipeOpen(row);
+    }
+  }
+
+  // Sola kaydırınca arkadaki kırmızı Sil görünür
+  function swipeOpen(row) {
+    const el = $('.banner', row), W = 96;
+    let x0 = null, y0 = 0, dx = 0, base = 0, horiz = null;
+    const set = (v, anim) => { el.style.transition = anim ? 'transform .2s' : 'none'; el.style.transform = `translateX(${v}px)`; };
+    el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; x0 = e.clientX; y0 = e.clientY; dx = 0; horiz = null; base = row.classList.contains('open') ? -W : 0; });
+    el.addEventListener('pointermove', e => {
+      if (x0 === null) return;
+      const mx = e.clientX - x0, my = e.clientY - y0;
+      if (horiz === null && Math.abs(mx) + Math.abs(my) > 8) horiz = Math.abs(mx) > Math.abs(my);
+      if (!horiz) return;
+      dx = mx; set(Math.max(-W - 20, Math.min(0, base + dx)));
+    });
+    const end = () => {
+      if (x0 === null) return;
+      x0 = null;
+      if (!horiz) return;
+      const open = base + dx < -W / 2;
+      row.classList.toggle('open', open); set(open ? -W : 0, true);
+    };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+
+  async function discardDraft() {
+    if (!draft) return;
+    if (!(await ask('<h3>Taslak silinsin mi?</h3><p>Bu formda girdiğin her şey ve çektiğin fotoğraflar silinir. Geri alınamaz.</p>', 'Sil', 'danger'))) {
+      const row = $('#draftRow'); if (row) { row.classList.remove('open'); $('.banner', row).style.transform = ''; }
+      return;
+    }
+    clearTimeout(draftT);
+    for (const id of draft.photos) await Store.del('photos', id).catch(() => {});
+    draft = null; await Store.setSetting('draft', null);
+    toast('Taslak silindi'); go('list');
   }
 
   function rowHTML(k, r, i) {
@@ -180,7 +222,7 @@
       <div class="card sig" id="staffBox"></div>
       <div style="height:20px"></div>
       <button class="primary big" id="save">Kaydet ve PDF oluştur</button>
-      <button class="ghost" id="discard" style="width:100%;margin-top:8px">Formu temizle</button>`;
+      <button class="ghost" id="discard" style="width:100%;margin-top:8px">Taslağı sil</button>`;
 
     const sel = $('#place');
     if (sel) sel.onchange = async () => {
@@ -209,11 +251,7 @@
     };
     renderPhotos();
     $('#save').onclick = saveVisit;
-    $('#discard').onclick = async () => {
-      if (!(await ask('<h3>Form temizlensin mi?</h3><p>Bu formda girdiğin her şey ve çektiğin fotoğraflar silinir.</p>', 'Temizle', 'danger'))) return;
-      for (const id of draft.photos) Store.del('photos', id);
-      draft = null; await Store.setSetting('draft', null); go('list');
-    };
+    $('#discard').onclick = () => discardDraft();
   }
 
   function renderStaff() {
