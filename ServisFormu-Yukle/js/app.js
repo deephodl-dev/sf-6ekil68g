@@ -64,11 +64,15 @@
 
   // ---------- imza alanı ----------
   function sigPad(cv, initial, onChange) {
-    const dpr = Math.max(1, window.devicePixelRatio || 1), r = cv.getBoundingClientRect();
-    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    const g = cv.getContext('2d', { desynchronized: true }); g.scale(dpr, dpr);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const g = cv.getContext('2d', { desynchronized: true });
     const INK = '#1638b8', MAXW = 3.4, MINW = 1.1, EXPORT = 3;
-    let strokes = [], cur = null, base = null;
+    let strokes = [], cur = null, base = null, r, last = initial || '';
+    function fit() {
+      r = cv.getBoundingClientRect();
+      cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); style(g);
+    }
 
     // Kayıtlı imzayı alana sığdırarak çiz (oran korunur)
     function drawBase(ctx, k) {
@@ -77,7 +81,6 @@
       const w = base.width * s, h = base.height * s;
       ctx.drawImage(base, ((r.width - w) / 2) * k, ((r.height - h) / 2) * k, w * k, h * k);
     }
-    if (initial) { const im = new Image(); im.onload = () => { base = im; drawBase(g, 1); }; im.src = initial; }
 
     // İki nokta arası yumuşak kavis; kalınlık hıza göre
     function seg(ctx, p0, p1, p2, k) {
@@ -93,7 +96,19 @@
       const a = st[st.length - 2], b = st[st.length - 1];
       ctx.lineWidth = b.w * k; ctx.beginPath(); ctx.moveTo((a.x + b.x) / 2 * k, (a.y + b.y) / 2 * k); ctx.lineTo(b.x * k, b.y * k); ctx.stroke();
     }
-    style(g);
+    fit();
+    const loadBase = src => { const im = new Image(); im.onload = () => { base = im; drawBase(g, 1); }; im.src = src; };
+    if (initial) loadBase(initial);
+
+    // Tablet döndürülünce alanı yeniden ölç; atılmış imzayı yeni boya sığdır
+    let lastW = r.width, lastH = r.height;
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const b = cv.getBoundingClientRect();
+      if (!b.width || (Math.abs(b.width - lastW) < 1 && Math.abs(b.height - lastH) < 1) || cur) return;
+      lastW = b.width; lastH = b.height;
+      fit(); strokes = []; base = null;
+      if (last) loadBase(last);
+    }).observe(cv);
 
     function add(e) {
       const bx = cv.getBoundingClientRect(), p = { x: e.clientX - bx.left, y: e.clientY - bx.top, t: e.timeStamp || performance.now() };
@@ -142,9 +157,9 @@
     cv.onpointerup = cv.onpointercancel = () => {
       if (!cur) return;
       strokes.push(cur); cur = null;
-      onChange(exportSig());
+      last = exportSig(); onChange(last);
     };
-    return { clear() { g.clearRect(0, 0, r.width, r.height); strokes = []; base = null; onChange(''); } };
+    return { clear() { g.clearRect(0, 0, r.width, r.height); strokes = []; base = null; last = ''; onChange(''); } };
   }
 
   // ---------- fotoğraf ----------

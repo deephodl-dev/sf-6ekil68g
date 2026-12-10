@@ -103,3 +103,4 @@ tfoot td{font-weight:700;border-bottom:0}
 .upd{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:35;background:#15181c;color:#fff;border-radius:14px;
   padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 .upd[hidden]{display:none}.upd button{background:var(--red);color:#fff}
+@media(min-width:700px){.padc{height:clamp(300px,40vh,420px)}}
