@@ -48,8 +48,13 @@
         }
       }
     }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
+    // Paylaşım yoksa (ör. Android Chrome .xlsx kabul etmez) indirme ayrı bir dokunuşla başlar:
+    // dosya hazırlanırken dokunma izni sona erer ve tarayıcı indirmeyi sessizce engeller.
+    modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p><p class="muted">İndirilenler klasörüne kaydedilir.</p>`, [{ t: 'İndir', cls: 'primary big', fn: () => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('İndirilenler klasörüne kaydedildi');
+    } }, { t: 'Kapat', cls: 'ghost' }]);
   }
 
   // ---------- taslak ----------
