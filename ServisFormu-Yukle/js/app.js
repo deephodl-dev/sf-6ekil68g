@@ -177,11 +177,6 @@
     const s = Math.min(1, 1600 / Math.max(im.width, im.height));
     const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
     const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
-    const t = new Date(), stamp = `${p2(t.getDate())}.${p2(t.getMonth() + 1)}.${t.getFullYear()} ${p2(t.getHours())}:${p2(t.getMinutes())}`;
-    const fs = Math.round(c.width / 28);
-    g.font = `700 ${fs}px -apple-system, Helvetica, Arial, sans-serif`; g.textAlign = 'right';
-    g.lineWidth = fs / 5; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(stamp, c.width - fs * .6, c.height - fs * .6);
-    g.fillStyle = '#ffd400'; g.fillText(stamp, c.width - fs * .6, c.height - fs * .6);
     return new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
   }
   async function addPhotos(files) {
@@ -218,15 +213,15 @@
     if (draft) html += `<div class="swipe" id="draftRow"><button class="swdel">Sil</button><div class="banner"><div style="flex:1"><b>Yarım kalan form</b><br><span class="small">${esc(draft.merkez || 'Kurs merkezi yazılmadı')} · ${Lib.fmtDate(draft.date)}</span></div>
       <button class="ghost icon" id="draftDel" aria-label="Taslağı sil"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button><button class="primary" data-go="new">Devam et</button></div></div>`;
     html += `<h1>Formlar</h1><input type="search" id="q" placeholder="Kurs merkezi, sınıf, öğretmen ara" value="${esc(sessionStorage.getItem('q') || '')}">`;
-    if (!visits.length) html += `<div class="card" style="margin-top:14px"><b>Henüz kayıtlı form yok.</b><p class="muted">Kursa gittiğinde alttaki <b>Yeni Form</b> düğmesine bas. Önce tespit formunu doldur, imzalat, kaydet. Sonra <b>Tamire geç</b>: bilgiler kopyalanır, fotoğraf çekip yeniden imzalatırsın.</p><button class="primary big" data-go="new">Yeni Form</button></div>`;
+    if (!visits.length) html += `<div class="card" style="margin-top:14px"><b>Henüz kayıtlı form yok.</b><p class="muted">Kursa gittiğinde alttaki <b>Yeni Form</b> düğmesine bas. Önce <b>Bakım Tutanağı</b>nı doldur, fotoğraf çek, imzalat, kaydet. Sonra <b>Yedek parça formuna geç</b>: bilgiler kopyalanır, fotoğraf çekip yeniden imzalatırsın.</p><button class="primary big" data-go="new">Yeni Form</button></div>`;
     let month = '', open = false;
     for (const v of vs) {
       const m = v.date.slice(0, 7);
       if (m !== month) { if (open) html += '</div>'; month = m; html += `<div class="month">${AYLAR[+m.slice(5) - 1]} ${m.slice(0, 4)}</div><div class="list">`; open = true; }
       const t = Lib.totals([v]), tes = Lib.isTespit(v), done = tes && tamirOf(v), sec = Lib.sections(v);
-      const parts = [sec.bakim ? t.bakimSum + ' bakım' : '', sec.parca ? t.parcaSum + ' parça' : '', tes ? (done ? 'Tamir yapıldı' : '') : v.photos.length + ' fotoğraf'].filter(Boolean).join(' · ');
+      const parts = [sec.bakim ? t.bakimSum + ' bakım' : '', sec.parca ? t.parcaSum + ' parça' : '', v.photos.length ? v.photos.length + ' fotoğraf' : '', done ? 'Yedek parça yapıldı' : ''].filter(Boolean).join(' · ');
       html += `<div class="it" data-id="${esc(v.id)}"><div class="date"><b>${v.date.slice(8)}</b><span>${AYLAR[+v.date.slice(5, 7) - 1].slice(0, 3)}</span></div>
-        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${parts}</span></div><span class="muted">›</span></div>`;
+        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span><i class="tag${tes ? ' tes' : ''}">${Lib.kindLabel(v)}</i> ${parts}</span></div><span class="muted">›</span></div>`;
     }
     if (open) html += '</div>';
     if (visits.length && !vs.length) html += '<p class="muted pad">Aramaya uyan form yok.</p>';
@@ -286,20 +281,22 @@
     if (!places.length) { main.innerHTML = '<h1>Yeni form</h1><p class="muted">Önce <b>Yerler</b> sekmesinden bir yer ekle.</p>'; return; }
     if (!draft || !placeById(draft.placeId)) startDraft(places[0]);
     const P = placeById(draft.placeId), d = draft, tes = Lib.isTespit(d), sec = Lib.sections(d);
-    main.innerHTML = `<h1>${tes ? 'Tespit tutanağı' : 'Tamir tutanağı'}</h1>
-      ${tes ? '<p class="muted small" style="margin-top:-8px">Makine bakımlarını ve değişmesi gereken parçaları yaz. Tarih ve fotoğraf yok. Onay gelince <b>Tamire geç</b> ile tamir tutanağına geçersin.</p>' : ''}
+    const parcaF = Lib.isParca(d);
+    main.innerHTML = `<h1>${parcaF ? 'Yedek Parça Değişim Tutanağı' : 'Bakım Tutanağı'}</h1>
+      ${tes ? '<p class="muted small" style="margin-top:-8px">Makine bakımlarını ve değişmesi gereken parçaları yaz. Onay gelince <b>Yedek parça formuna geç</b>.</p>' : ''}
+      ${parcaF ? '<p class="muted small" style="margin-top:-8px">Bu formda tarih yok. Kâğıtta tarih yeri boş kalır, elle yazılır.</p>' : ''}
       ${places.length > 1 ? `<label class="f">Yer</label><select id="place">${places.map(p => `<option value="${esc(p.id)}"${p.id === d.placeId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select><div style="height:10px"></div>` : `<p class="muted small" style="margin-top:-8px">${esc(P.name)}</p>`}
       <div class="card grid">
-        ${tes ? '' : `<div><label class="f">Tarih</label><input type="date" data-top="date" value="${esc(d.date)}"></div>`}
+        ${parcaF ? '' : `<div><label class="f">Tarih</label><input type="date" data-top="date" value="${esc(d.date)}"></div>`}
         <div><label class="f">Kurs merkezi <span class="req">*</span></label><input data-top="merkez" value="${esc(d.merkez)}" placeholder="Örn. Kuruçeşme"></div>
         <div><label class="f">Sınıf</label><input data-top="sinif" value="${esc(d.sinif)}" placeholder="Örn. Moda Tasarım"></div>
       </div>
       ${sec.bakim ? `<h2>${esc(P.bakimTitle || 'MAKİNE BAKIMLARI')}</h2><div class="card" style="padding-block:4px">${d.bakim.map((r, i) => rowHTML('bakim', r, i)).join('')}</div>` : ''}
       ${sec.parca ? `<h2>${esc(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ')}</h2><div class="card" style="padding-block:4px">${d.parca.map((r, i) => rowHTML('parca', r, i)).join('')}</div>` : ''}
-      <h2>${esc(P.tespitTitle || 'TESPİTLER')}</h2><div class="card"><p class="muted small" style="margin-top:0">${esc(P.note)}</p>
-        ${d.tespit.map((t, i) => `<div class="tes"><b>${i + 1}.</b><input data-tes="${i}" value="${esc(t)}"></div>`).join('')}</div>
-      ${tes ? '' : `<h2>FOTOĞRAFLAR <span class="req">*</span> <span id="photoCount"></span></h2><div class="card"><div class="photos" id="photos"></div>
-        <p class="muted small" style="margin-bottom:0">En az 1 fotoğraf çekmeden form kaydedilemez.</p></div>`}
+      ${sec.tespit ? `<h2>${esc(P.tespitTitle || 'TESPİTLER')}</h2><div class="card"><p class="muted small" style="margin-top:0">${esc(P.note)}</p>
+        ${d.tespit.map((t, i) => `<div class="tes"><b>${i + 1}.</b><input data-tes="${i}" value="${esc(t)}"></div>`).join('')}</div>` : ''}
+      <h2>FOTOĞRAFLAR <span class="req">*</span> <span id="photoCount"></span></h2><div class="card"><div class="photos" id="photos"></div>
+        <p class="muted small" style="margin-bottom:0">En az 1 fotoğraf çekmeden form kaydedilemez.</p></div>
       <h2>İMZALAR <span class="req">*</span></h2>
       <div class="card sig">
         <b>${esc(P.sig1)}</b>
@@ -365,14 +362,14 @@
     const v = JSON.parse(JSON.stringify(draft));
     v.id = 'v_' + uid(); v.createdAt = new Date().toISOString(); v.place = JSON.parse(JSON.stringify(placeById(draft.placeId)));
     v.merkez = v.merkez.trim(); v.sinif = (v.sinif || '').trim();
-    if (Lib.isTespit(v)) v.date = today();
+    if (Lib.isParca(v)) v.date = today();
     else if (!v.tespitId) delete v.tespitId;
     try {
       await Store.put('visits', v);
       if (!settings.staffSig) { settings.staffSig = v.staffSig; await Store.setSetting('staffSig', v.staffSig); }
       if (!settings.staffName && v.staffName) { settings.staffName = v.staffName; await Store.setSetting('staffName', v.staffName); }
       visits.push(v); draft = null; await Store.setSetting('draft', null);
-      toast(Lib.isTespit(v) ? 'Tespit kaydedildi' : 'Tamir tutanağı kaydedildi'); go('detail', v.id);
+      toast(Lib.kindLabel(v) + ' tutanağı kaydedildi'); go('detail', v.id);
     } catch (e) { modal(`<h3>Kaydedilemedi</h3><p>${esc(e.message || 'Telefon hafızası dolu olabilir.')} Form taslak olarak duruyor.</p>`, [{ t: 'Tamam', cls: 'primary' }]); }
   }
 
@@ -390,7 +387,7 @@
 
   async function toTamir(t) {
     if (draft) {
-      if (!(await ask(`<h3>Yarım kalan form var</h3><p>${esc(draft.merkez || 'Kurs merkezi yazılmadı')}. Tamire geçmek için bu taslak silinir. Girdiği bilgiler ve fotoğrafları gider.</p>`, 'Taslağı sil ve geç', 'danger'))) return;
+      if (!(await ask(`<h3>Yarım kalan form var</h3><p>${esc(draft.merkez || 'Kurs merkezi yazılmadı')}. Yedek parça formuna geçmek için bu taslak silinir. Girdiği bilgiler ve fotoğrafları gider.</p>`, 'Taslağı sil ve geç', 'danger'))) return;
       clearTimeout(draftT);
       for (const id of draft.photos) await Store.del('photos', id).catch(() => {});
     }
@@ -402,31 +399,31 @@
   function vDetail(id) {
     const v = visits.find(x => x.id === id); if (!v) return go('list');
     const tes = Lib.isTespit(v), tm = tes && tamirOf(v), ts = !tes && tespitOf(v), sec = Lib.sections(v);
-    const pdfLabel = tes ? "Tespit PDF'i" : "Tamir PDF'i";
+    const pdfLabel = Lib.kindLabel(v) + " PDF'i";
     const lines = k => v[k].filter(r => r.count > 0).map(r => `<div class="row"><span class="nm">${esc(Lib.rowName(r))}</span><b>${r.count} adet</b></div>`).join('') || '<p class="muted" style="margin:6px 0">—</p>';
     const tesl = v.tespit.filter(t => t.trim());
     main.innerHTML = `<button class="ghost" data-go="list" style="padding-left:0">‹ Formlar</button>
       <h1>${esc(v.merkez)} Kurs Merkezi</h1>
-      <p class="muted" style="margin-top:-8px"><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${tes ? '' : Lib.fmtDate(v.date) + ' · '}${v.sinif ? esc(v.sinif) + ' sınıfı · ' : ''}${esc(v.place.name)}</p>
-      ${tes ? (tm ? `<div class="card" id="tamirDone" style="margin-bottom:10px;cursor:pointer"><b>Tamir yapıldı</b> · ${Lib.fmtDate(tm.date)} <span class="muted">› Tamir tutanağını aç</span></div>`
-        : '<button class="primary big" id="toTamir" style="margin-bottom:10px">Tamire geç</button>') : ''}
+      <p class="muted" style="margin-top:-8px"><i class="tag${tes ? ' tes' : ''}">${Lib.kindLabel(v)}</i> ${Lib.isParca(v) ? '' : Lib.fmtDate(v.date) + ' · '}${v.sinif ? esc(v.sinif) + ' sınıfı · ' : ''}${esc(v.place.name)}</p>
+      ${tes ? (tm ? `<div class="card" id="tamirDone" style="margin-bottom:10px;cursor:pointer"><b>Yedek parça değişimi yapıldı</b> <span class="muted">› Yedek parça tutanağını aç</span></div>`
+        : '<button class="primary big" id="toTamir" style="margin-bottom:10px">Yedek parça formuna geç</button>') : ''}
       <button class="${tes && !tm ? 'ghost' : 'primary'} big" id="pdf">${pdfLabel}</button>
-      ${ts ? `<button class="ghost big" id="pdfTespit" style="margin-top:6px">Tespit PDF'i</button>` : ''}
+      ${ts ? `<button class="ghost big" id="pdfTespit" style="margin-top:6px">Bakım PDF'i</button>` : ''}
       ${sec.bakim ? `<h2>${esc(v.place.bakimTitle || 'BAKIMLAR')}</h2><div class="card" style="padding-block:4px">${lines('bakim')}</div>` : ''}
       ${sec.parca ? `<h2>${esc(v.place.parcaTitle || 'PARÇALAR')}</h2><div class="card" style="padding-block:4px">${lines('parca')}</div>` : ''}
-      ${tesl.length ? `<h2>TESPİTLER</h2><div class="card">${tesl.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
-      ${tes ? '' : `<h2>FOTOĞRAFLAR (${v.photos.length})</h2><div class="photos">${v.photos.map(p => `<div class="ph"><img data-ph="${esc(p)}" alt="Fotoğraf"></div>`).join('')}</div>`}
+      ${sec.tespit && tesl.length ? `<h2>TESPİTLER</h2><div class="card">${tesl.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
+      ${v.photos.length ? `<h2>FOTOĞRAFLAR (${v.photos.length})</h2><div class="photos">${v.photos.map(p => `<div class="ph"><img data-ph="${esc(p)}" alt="Fotoğraf"></div>`).join('')}</div>` : ''}
       <h2>İMZALAR</h2><div class="grid">
         <div class="card sig"><b>${esc(v.place.sig1)}</b><span>${esc(v.teacherName || '—')}</span><div class="sigimg"><img src="${esc(v.teacherSig)}" alt="İmza"></div></div>
         <div class="card sig"><b>${esc(v.place.sig2)}</b><span>${esc(v.staffName || '—')}</span><div class="sigimg"><img src="${esc(v.staffSig)}" alt="İmza"></div></div></div>
       <div class="actions"><button class="danger" id="del">Sil</button></div>`;
     fillPhotos(main);
     $('#pdf').onclick = e => pdfButton(e.currentTarget, v, pdfLabel);
-    if (ts) $('#pdfTespit').onclick = e => pdfButton(e.currentTarget, ts, "Tespit PDF'i");
+    if (ts) $('#pdfTespit').onclick = e => pdfButton(e.currentTarget, ts, "Bakım PDF'i");
     if ($('#toTamir')) $('#toTamir').onclick = () => toTamir(v);
     if (tm) $('#tamirDone').onclick = () => go('detail', tm.id);
     $('#del').onclick = async () => {
-      if (!(await ask(`<h3>${tes ? 'Tespit' : 'Tamir tutanağı'} silinsin mi?</h3><p>${esc(v.merkez)}${tes ? '' : ' · ' + Lib.fmtDate(v.date)}. ${tes ? '' : 'Fotoğrafları da silinir. '}Geri alınamaz.</p>${tm ? `<p><b>Bu tespitin tamir tutanağı var.</b> Tamir tutanağı kalır ama tespit PDF'ini bir daha alamazsın.</p>` : ''}`, 'Sil', 'danger'))) return;
+      if (!(await ask(`<h3>${Lib.kindLabel(v)} tutanağı silinsin mi?</h3><p>${esc(v.merkez)}${Lib.isParca(v) ? '' : ' · ' + Lib.fmtDate(v.date)}. Fotoğrafları da silinir. Geri alınamaz.</p>${tm ? `<p><b>Bu bakım tutanağının yedek parça tutanağı var.</b> Yedek parça tutanağı kalır ama bakım PDF'ini bir daha alamazsın.</p>` : ''}`, 'Sil', 'danger'))) return;
       await Store.del('visits', v.id); for (const p of v.photos) Store.del('photos', p);
       visits = visits.filter(x => x.id !== v.id); toast('Silindi'); go('list');
     };
@@ -495,7 +492,7 @@
         <div><label class="f">Logo</label><div style="display:flex;gap:10px;align-items:center"><img id="logo" alt="" style="max-height:48px;${p.logo ? '' : 'display:none'}" src="${esc(p.logo || '')}">
           <label class="cam" style="aspect-ratio:auto;padding:8px 14px;flex-direction:row">Logo seç<input type="file" accept="image/*" id="logoIn"></label>
           <button class="ghost" id="nologo"${p.logo ? '' : ' hidden'}>Kaldır</button></div></div>
-        ${F('header1', 'Üst başlık 1', 'Örn. KADIN ve AİLE HİZMETLERİ MÜDÜRLÜĞÜ')}${F('header2', 'Üst başlık 2')}${F('title', 'Form adı')}
+        ${F('header1', 'Üst başlık 1', 'Örn. KADIN ve AİLE HİZMETLERİ MÜDÜRLÜĞÜ')}${F('header2', 'Üst başlık 2')}${F('title', 'Bakım formu adı')}${F('title2', 'Yedek parça formu adı')}
         <div><label class="f">Giriş cümlesi ({merkez} ve {sinif} yerine formdakiler yazılır)</label><textarea data-k="intro">${esc(p.intro)}</textarea></div></div>
       <h2>BAKIMLAR</h2><div class="card grid">${F('bakimTitle', 'Bölüm başlığı')}${F('bakimWord', 'Satır kelimesi')}
         <div><label class="f">Bakım kalemleri (her satıra bir tane)</label><textarea data-l="bakim">${esc(p.bakim.join('\n'))}</textarea></div>${N('bakimOther', '"Diğer" satır sayısı')}</div>
@@ -529,7 +526,7 @@
     };
   }
 
-  const VER = 'sf-v14'; // sw.js içindeki CACHE ile aynı olmalı
+  const VER = 'sf-v16'; // sw.js içindeki CACHE ile aynı olmalı
   async function vMe() {
     main.innerHTML = `<h1>Ayarlar</h1>
       <h2>SERVİS PERSONELİ (SEN)</h2><div class="card sig">

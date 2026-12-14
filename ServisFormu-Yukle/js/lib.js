@@ -6,6 +6,7 @@ var Lib = (function () {
     header1: 'KADIN ve AİLE HİZMETLERİ MÜDÜRLÜĞÜ',
     header2: 'İZMEK',
     title: 'Dikiş Makinesi Bakım Tutanağı',
+    title2: 'Dikiş Makinesi Yedek Parça Değişim Tutanağı',
     intro: '{merkez} Kurs Merkezi {sinif} sınıfında kullanılan dikiş makineleri için aşağıdaki işlemler yapılmıştır.',
     bakimTitle: 'MAKİNE BAKIMLARI',
     bakimWord: 'Bakım',
@@ -58,8 +59,9 @@ var Lib = (function () {
     };
   }
 
-  // Hangi bölümler kâğıtta var: tespit = bakımlar, tamir = parça değişimleri, eski kayıt = ikisi.
-  const sections = v => ({ bakim: !v || v.kind !== 'tamir', parca: !v || v.kind !== 'tespit' });
+  // Hangi bölümler kâğıtta var: tespit = bakımlar + değişimi gereken parçalar,
+  // tamir = sadece parça değişimleri, eski kayıt = hepsi.
+  const sections = v => ({ bakim: !v || v.kind !== 'tamir', parca: !v || v.kind !== 'tespit', tespit: !v || v.kind !== 'tamir' });
 
   // Toplamlar için: tespit ile ondan geçilen tamir tek ziyaret. Bakım tespitten, parça tamirden;
   // her kayıt sadece kendi kâğıdındaki bölümü sayar.
@@ -80,10 +82,15 @@ var Lib = (function () {
     return out;
   }
 
+  // İçeride tespit = Bakım tutanağı (tarihli), tamir = Yedek Parça Değişim tutanağı (tarihsiz).
+  const isParca = v => !!v && v.kind === 'tamir';
+  const kindLabel = v => (isParca(v) ? 'Yedek Parça' : 'Bakım');
+  const formTitle = (v, P) => (isParca(v) ? (P.title2 || IZMIT_PLACE.title2) : (P.title || ''));
+
   function validate(d) {
-    const m = [], tes = isTespit(d);
-    if (!tes && (!d.photos || !d.photos.length)) m.push('foto');
-    if (!tes && !d.date) m.push('Tarih');
+    const m = [];
+    if (!d.photos || !d.photos.length) m.push('foto');
+    if (!isParca(d) && !d.date) m.push('Tarih');
     if (!String(d.merkez || '').trim()) m.push('Kurs merkezi');
     if (!d.teacherSig) m.push('Usta öğretici imzası');
     if (!d.staffSig) m.push('Servis personeli imzası');
@@ -172,7 +179,7 @@ var Lib = (function () {
     const clean = x => String(x || '').trim().replace(/[\\/:*?"<>|]/g, '-');
     const parts = [clean(v.merkez) + ' Kurs Merkezi'];
     if (clean(v.sinif)) parts.push(clean(v.sinif));
-    if (isTespit(v)) parts.push('Tespit'); else parts.push('Tamir', fmtDate(v.date));
+    if (isParca(v)) parts.push('Yedek Parça'); else parts.push('Bakım', fmtDate(v.date));
     return parts.join(' - ') + '.pdf';
   }
 
@@ -244,5 +251,5 @@ var Lib = (function () {
     return { added, skipped };
   }
 
-  return { IZMIT_PLACE, newDraft, validate, totals, bakimSheets, parcaSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez, isTespit, tamirFromTespit, sections, mergePairs };
+  return { IZMIT_PLACE, newDraft, validate, totals, bakimSheets, parcaSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez, isTespit, tamirFromTespit, sections, mergePairs, isParca, kindLabel, formTitle };
 })();

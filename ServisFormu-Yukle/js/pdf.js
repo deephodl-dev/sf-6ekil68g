@@ -38,9 +38,10 @@ var Pdf = (function () {
     }
     font(g, 28, true); center(g, P.header1 || '', y + 10); y += 42;
     center(g, P.header2 || '', y + 10); y += 42;
-    font(g, 24); center(g, Lib.isTespit(v) ? '' : Lib.fmtDate(v.date, '/'), y + 10); y += 50;
-    font(g, 32, true); center(g, P.title || '', y + 10);
-    const tw = g.measureText(P.title || '').width; g.fillRect(W / 2 - tw / 2, y + 18, tw, 2); y += 64;
+    const title = Lib.formTitle(v, P);
+    font(g, 24); center(g, Lib.isParca(v) ? 'Tarih: ....... / ....... / ...............' : Lib.fmtDate(v.date, '/'), y + 10); y += 50;
+    font(g, 32, true); center(g, title, y + 10);
+    const tw = g.measureText(title).width; g.fillRect(W / 2 - tw / 2, y + 18, tw, 2); y += 64;
     font(g, 23);
     for (const l of wrap(g, Lib.fillIntro(P.intro, v.merkez, v.sinif), W - 2 * M)) { g.fillText(l, M, y); y += 32; }
     y += 10;
@@ -48,8 +49,8 @@ var Pdf = (function () {
     font(g, 19, false, true);
     const noteLines = wrap(g, P.note || '', W - 2 * M);
     const sec = Lib.sections(v);
-    const nRows = (sec.bakim ? v.bakim.length : 0) + (sec.parca ? v.parca.length : 0) + v.tespit.length;
-    const fixed = ((sec.bakim ? 1 : 0) + (sec.parca ? 1 : 0) + 1) * 58 + noteLines.length * 26 + 16 + 250;
+    const nRows = (sec.bakim ? v.bakim.length : 0) + (sec.parca ? v.parca.length : 0) + (sec.tespit ? v.tespit.length : 0);
+    const fixed = ((sec.bakim ? 1 : 0) + (sec.parca ? 1 : 0) + (sec.tespit ? 1 : 0)) * 58 + (sec.tespit ? noteLines.length * 26 + 16 : 0) + 250;
     const rowH = Math.max(28, Math.min(44, (H - M - y - fixed) / nRows));
 
     function table(title, rows, word) {
@@ -71,10 +72,12 @@ var Pdf = (function () {
     if (sec.bakim) table(P.bakimTitle || 'MAKİNE BAKIMLARI', v.bakim, P.bakimWord || 'Bakım');
     if (sec.parca) table(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ', v.parca, P.parcaWord || 'Değişim');
 
+    if (sec.tespit) {
     y += 14; font(g, 24, true); center(g, P.tespitTitle || '', y + 30); y += 52;
     font(g, 19, false, true); for (const l of noteLines) { g.fillText(l, M, y); y += 26; }
     y += 6;
-    v.tespit.forEach((t, i) => {
+    }
+    if (sec.tespit) v.tespit.forEach((t, i) => {
       const base = y + rowH * 0.7;
       font(g, 22, true); g.fillText((i + 1) + '.', M + 10, base);
       font(g, 22); g.fillText(wrap(g, t, W - 2 * M - 60)[0] || '', M + 50, base);
@@ -103,7 +106,7 @@ var Pdf = (function () {
     for (let i = 0; i < v.photos.length; i += per) {
       const { c, g } = page();
       font(g, 24, true);
-      g.fillText('Fotoğraflar — ' + (v.merkez || '') + ' Kurs Merkezi — ' + Lib.fmtDate(v.date), M, M);
+      g.fillText('Fotoğraflar — ' + (v.merkez || '') + ' Kurs Merkezi' + (Lib.isParca(v) ? '' : ' — ' + Lib.fmtDate(v.date)), M, M);
       const boxH = (H - 2 * M - 60) / per - 20;
       for (let j = 0; j < per && i + j < v.photos.length; j++) {
         const blob = await getPhoto(v.photos[i + j]);
