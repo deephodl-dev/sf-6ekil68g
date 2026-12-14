@@ -104,3 +104,5 @@ tfoot td{font-weight:700;border-bottom:0}
   padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 .upd[hidden]{display:none}.upd button{background:var(--red);color:#fff}
 @media(min-width:700px){.padc{height:clamp(300px,40vh,420px)}}
+.tag{font-style:normal;font-size:12px;font-weight:700;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.tag.tes{background:color-mix(in srgb,var(--denim) 15%,transparent);color:light-dark(var(--denim),#9db8e6)}
