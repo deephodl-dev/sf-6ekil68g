@@ -36,27 +36,20 @@
   async function fillPhotos(root) {
     for (const img of $$('img[data-ph]', root)) img.src = await photoURL(img.dataset.ph);
   }
-  async function share(blob, name, retried) {
+  async function share(blob, name) {
     const f = new File([blob], name, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
       try { await navigator.share({ files: [f], title: name }); return; }
       catch (e) {
         if (e.name === 'AbortError') return;
-        // İlk ret: dosya hazırlanırken dokunma izni dolmuş olabilir, yeni dokunuşla bir kez daha dene.
-        // İkinci ret: tarayıcı bu dosya türünü paylaşmıyor (Android Chrome .xlsx), indirmeye geç.
-        if (e.name === 'NotAllowedError' && !retried) {
-          modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p>`, [{ t: 'Paylaş / Kaydet', cls: 'primary big', fn: () => share(blob, name, true) }, { t: 'Kapat', cls: 'ghost' }]);
+        if (e.name === 'NotAllowedError') {
+          modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p>`, [{ t: 'Paylaş / Kaydet', cls: 'primary big', fn: () => share(blob, name) }, { t: 'Kapat', cls: 'ghost' }]);
           return;
         }
       }
     }
-    // Paylaşım yoksa (ör. Android Chrome .xlsx kabul etmez) indirme ayrı bir dokunuşla başlar:
-    // dosya hazırlanırken dokunma izni sona erer ve tarayıcı indirmeyi sessizce engeller.
-    modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p><p class="muted">İndirilenler klasörüne kaydedilir.</p>`, [{ t: 'İndir', cls: 'primary big', fn: () => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-      document.body.appendChild(a); a.click(); a.remove();
-      toast('İndirilenler klasörüne kaydedildi');
-    } }, { t: 'Kapat', cls: 'ghost' }]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
   }
 
   // ---------- taslak ----------
@@ -499,7 +492,6 @@
     };
   }
 
-  const VER = 'sf-v11'; // sw.js içindeki CACHE ile aynı olmalı
   async function vMe() {
     main.innerHTML = `<h1>Ayarlar</h1>
       <h2>SERVİS PERSONELİ (SEN)</h2><div class="card sig">
@@ -509,7 +501,7 @@
       <h2>YEDEK</h2><div class="card"><p class="muted small" style="margin-top:0">Kayıtların sadece bu telefonda. Ayda bir yedek al ve Dosyalar'a (iCloud Drive) kaydet. Tablete geçince oradan yükle.</p>
         <div class="grid"><button class="primary" id="bk">Yedek al</button><label class="cam" style="aspect-ratio:auto;min-height:44px;flex-direction:row">Yedekten yükle<input type="file" accept=".json,application/json" id="rs"></label></div>
         <p class="muted small" id="usage" style="margin-bottom:0"></p></div>
-      <p class="muted small pad">${visits.length} tutanak · Servis Formu · sürüm <span id="ver">${VER}</span></p>`;
+      <p class="muted small pad">${visits.length} tutanak · Servis Formu v1</p>`;
     $('#sn').onchange = async e => { settings.staffName = e.target.value.trim(); await Store.setSetting('staffName', settings.staffName); toast('Kaydedildi'); };
     const area = $('#sigArea');
     const drawSig = () => {
