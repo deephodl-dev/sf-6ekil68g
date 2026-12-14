@@ -1,4 +1,4 @@
-const CACHE = 'sf-v12'; // js/app.js içindeki VER ile aynı olmalı
+const CACHE = 'sf-v14'; // js/app.js içindeki VER ile aynı olmalı
 const FILES = ['./', 'index.html', 'css/app.css', 'js/lib.js', 'js/store.js', 'js/pdf.js', 'js/app.js',
   'vendor/xlsx.full.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
