@@ -39,7 +39,8 @@
   async function share(blob, name, retried) {
     const f = new File([blob], name, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], title: name }); return; }
+      // Sadece dosya: title/text verilirse iPhone 'Dosyalar'a Kaydet'te yanına ayrı bir .txt da kaydeder.
+      try { await navigator.share({ files: [f] }); return; }
       catch (e) {
         if (e.name === 'AbortError') return;
         // İlk ret: dosya hazırlanırken dokunma izni dolmuş olabilir, yeni dokunuşla bir kez daha dene.
@@ -526,7 +527,7 @@
     };
   }
 
-  const VER = 'sf-v16'; // sw.js içindeki CACHE ile aynı olmalı
+  const VER = 'sf-v17'; // sw.js içindeki CACHE ile aynı olmalı
   async function vMe() {
     main.innerHTML = `<h1>Ayarlar</h1>
       <h2>SERVİS PERSONELİ (SEN)</h2><div class="card sig">
