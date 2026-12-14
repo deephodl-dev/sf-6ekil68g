@@ -33,7 +33,7 @@ var Lib = (function () {
 
   function newDraft(place, todayISO) {
     return {
-      placeId: place.id, date: todayISO, merkez: '', sinif: '',
+      kind: 'tespit', placeId: place.id, date: todayISO, merkez: '', sinif: '',
       bakim: rows(place.bakim, place.bakimOther),
       parca: rows(place.parca, place.parcaOther),
       tespit: Array.from({ length: place.tespitCount | 0 }, () => ''),
@@ -42,10 +42,26 @@ var Lib = (function () {
     };
   }
 
+  // Eski kayıtlarda kind yok: onlar tamir sayılır.
+  const isTespit = v => !!v && v.kind === 'tespit';
+  const onlyTamir = visits => visits.filter(v => !isTespit(v));
+
+  // Tespitten tamir taslağı: imzalar ve fotoğraflar hariç her şey kopyalanır.
+  function tamirFromTespit(t, todayISO) {
+    const c = x => JSON.parse(JSON.stringify(x));
+    return {
+      kind: 'tamir', tespitId: t.id, placeId: t.placeId, date: todayISO,
+      merkez: t.merkez || '', sinif: t.sinif || '',
+      bakim: c(t.bakim || []), parca: c(t.parca || []), tespit: c(t.tespit || []),
+      teacherName: t.teacherName || '', teacherSig: '', staffName: '', staffSig: '',
+      photos: []
+    };
+  }
+
   function validate(d) {
-    const m = [];
-    if (!d.photos || !d.photos.length) m.push('foto');
-    if (!d.date) m.push('Tarih');
+    const m = [], tes = isTespit(d);
+    if (!tes && (!d.photos || !d.photos.length)) m.push('foto');
+    if (!tes && !d.date) m.push('Tarih');
     if (!String(d.merkez || '').trim()) m.push('Kurs merkezi');
     if (!d.teacherSig) m.push('Usta öğretici imzası');
     if (!d.staffSig) m.push('Servis personeli imzası');
@@ -132,7 +148,7 @@ var Lib = (function () {
     const clean = x => String(x || '').trim().replace(/[\\/:*?"<>|]/g, '-');
     const parts = [clean(v.merkez) + ' Kurs Merkezi'];
     if (clean(v.sinif)) parts.push(clean(v.sinif));
-    parts.push(fmtDate(v.date));
+    if (isTespit(v)) parts.push('Tespit'); else parts.push('Tamir', fmtDate(v.date));
     return parts.join(' - ') + '.pdf';
   }
 
@@ -204,5 +220,5 @@ var Lib = (function () {
     return { added, skipped };
   }
 
-  return { IZMIT_PLACE, newDraft, validate, totals, excelSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez };
+  return { IZMIT_PLACE, newDraft, validate, totals, excelSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez, isTespit, onlyTamir, tamirFromTespit };
 })();

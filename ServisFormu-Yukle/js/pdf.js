@@ -38,7 +38,7 @@ var Pdf = (function () {
     }
     font(g, 28, true); center(g, P.header1 || '', y + 10); y += 42;
     center(g, P.header2 || '', y + 10); y += 42;
-    font(g, 24); center(g, Lib.fmtDate(v.date, '/'), y + 10); y += 50;
+    font(g, 24); center(g, Lib.isTespit(v) ? '' : Lib.fmtDate(v.date, '/'), y + 10); y += 50;
     font(g, 32, true); center(g, P.title || '', y + 10);
     const tw = g.measureText(P.title || '').width; g.fillRect(W / 2 - tw / 2, y + 18, tw, 2); y += 64;
     font(g, 23);

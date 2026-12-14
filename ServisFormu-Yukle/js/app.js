@@ -36,20 +36,27 @@
   async function fillPhotos(root) {
     for (const img of $$('img[data-ph]', root)) img.src = await photoURL(img.dataset.ph);
   }
-  async function share(blob, name) {
+  async function share(blob, name, retried) {
     const f = new File([blob], name, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
       try { await navigator.share({ files: [f], title: name }); return; }
       catch (e) {
         if (e.name === 'AbortError') return;
-        if (e.name === 'NotAllowedError') {
-          modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p>`, [{ t: 'Paylaş / Kaydet', cls: 'primary big', fn: () => share(blob, name) }, { t: 'Kapat', cls: 'ghost' }]);
+        // İlk ret: dosya hazırlanırken dokunma izni dolmuş olabilir, yeni dokunuşla bir kez daha dene.
+        // İkinci ret: tarayıcı bu dosya türünü paylaşmıyor (Android Chrome .xlsx), indirmeye geç.
+        if (e.name === 'NotAllowedError' && !retried) {
+          modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p>`, [{ t: 'Paylaş / Kaydet', cls: 'primary big', fn: () => share(blob, name, true) }, { t: 'Kapat', cls: 'ghost' }]);
           return;
         }
       }
     }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
+    // Paylaşım yoksa (ör. Android Chrome .xlsx kabul etmez) indirme ayrı bir dokunuşla başlar:
+    // dosya hazırlanırken dokunma izni sona erer ve tarayıcı indirmeyi sessizce engeller.
+    modal(`<h3>Dosya hazır</h3><p>${esc(name)}</p><p class="muted">İndirilenler klasörüne kaydedilir.</p>`, [{ t: 'İndir', cls: 'primary big', fn: () => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('İndirilenler klasörüne kaydedildi');
+    } }, { t: 'Kapat', cls: 'ghost' }]);
   }
 
   // ---------- taslak ----------
@@ -211,14 +218,14 @@
     if (draft) html += `<div class="swipe" id="draftRow"><button class="swdel">Sil</button><div class="banner"><div style="flex:1"><b>Yarım kalan form</b><br><span class="small">${esc(draft.merkez || 'Kurs merkezi yazılmadı')} · ${Lib.fmtDate(draft.date)}</span></div>
       <button class="ghost icon" id="draftDel" aria-label="Taslağı sil"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button><button class="primary" data-go="new">Devam et</button></div></div>`;
     html += `<h1>Formlar</h1><input type="search" id="q" placeholder="Kurs merkezi, sınıf, öğretmen ara" value="${esc(sessionStorage.getItem('q') || '')}">`;
-    if (!visits.length) html += `<div class="card" style="margin-top:14px"><b>Henüz kayıtlı form yok.</b><p class="muted">Kursa gittiğinde alttaki <b>Yeni Form</b> düğmesine bas. Formu doldur, öğretmene imzalat, fotoğraf çek, kaydet.</p><button class="primary big" data-go="new">Yeni Form</button></div>`;
+    if (!visits.length) html += `<div class="card" style="margin-top:14px"><b>Henüz kayıtlı form yok.</b><p class="muted">Kursa gittiğinde alttaki <b>Yeni Form</b> düğmesine bas. Önce tespit formunu doldur, imzalat, kaydet. Sonra <b>Tamire geç</b>: bilgiler kopyalanır, fotoğraf çekip yeniden imzalatırsın.</p><button class="primary big" data-go="new">Yeni Form</button></div>`;
     let month = '', open = false;
     for (const v of vs) {
       const m = v.date.slice(0, 7);
       if (m !== month) { if (open) html += '</div>'; month = m; html += `<div class="month">${AYLAR[+m.slice(5) - 1]} ${m.slice(0, 4)}</div><div class="list">`; open = true; }
-      const t = Lib.totals([v]);
+      const t = Lib.totals([v]), tes = Lib.isTespit(v), done = tes && tamirOf(v);
       html += `<div class="it" data-id="${esc(v.id)}"><div class="date"><b>${v.date.slice(8)}</b><span>${AYLAR[+v.date.slice(5, 7) - 1].slice(0, 3)}</span></div>
-        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span>${t.bakimSum} bakım · ${t.parcaSum} parça · ${v.photos.length} fotoğraf</span></div><span class="muted">›</span></div>`;
+        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${t.bakimSum} bakım · ${t.parcaSum} parça${tes ? (done ? ' · Tamir yapıldı' : '') : ' · ' + v.photos.length + ' fotoğraf'}</span></div><span class="muted">›</span></div>`;
     }
     if (open) html += '</div>';
     if (visits.length && !vs.length) html += '<p class="muted pad">Aramaya uyan form yok.</p>';
@@ -277,11 +284,12 @@
   function vNew() {
     if (!places.length) { main.innerHTML = '<h1>Yeni form</h1><p class="muted">Önce <b>Yerler</b> sekmesinden bir yer ekle.</p>'; return; }
     if (!draft || !placeById(draft.placeId)) startDraft(places[0]);
-    const P = placeById(draft.placeId), d = draft;
-    main.innerHTML = `<h1>Yeni tutanak</h1>
+    const P = placeById(draft.placeId), d = draft, tes = Lib.isTespit(d);
+    main.innerHTML = `<h1>${tes ? 'Tespit tutanağı' : 'Tamir tutanağı'}</h1>
+      ${tes ? '<p class="muted small" style="margin-top:-8px">Tarih ve fotoğraf yok. Kaydettikten sonra <b>Tamire geç</b> ile tamir tutanağına geçersin.</p>' : ''}
       ${places.length > 1 ? `<label class="f">Yer</label><select id="place">${places.map(p => `<option value="${esc(p.id)}"${p.id === d.placeId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select><div style="height:10px"></div>` : `<p class="muted small" style="margin-top:-8px">${esc(P.name)}</p>`}
       <div class="card grid">
-        <div><label class="f">Tarih</label><input type="date" data-top="date" value="${esc(d.date)}"></div>
+        ${tes ? '' : `<div><label class="f">Tarih</label><input type="date" data-top="date" value="${esc(d.date)}"></div>`}
         <div><label class="f">Kurs merkezi <span class="req">*</span></label><input data-top="merkez" value="${esc(d.merkez)}" placeholder="Örn. Kuruçeşme"></div>
         <div><label class="f">Sınıf</label><input data-top="sinif" value="${esc(d.sinif)}" placeholder="Örn. Moda Tasarım"></div>
       </div>
@@ -289,8 +297,8 @@
       <h2>${esc(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ')}</h2><div class="card" style="padding-block:4px">${d.parca.map((r, i) => rowHTML('parca', r, i)).join('')}</div>
       <h2>${esc(P.tespitTitle || 'TESPİTLER')}</h2><div class="card"><p class="muted small" style="margin-top:0">${esc(P.note)}</p>
         ${d.tespit.map((t, i) => `<div class="tes"><b>${i + 1}.</b><input data-tes="${i}" value="${esc(t)}"></div>`).join('')}</div>
-      <h2>FOTOĞRAFLAR <span class="req">*</span> <span id="photoCount"></span></h2><div class="card"><div class="photos" id="photos"></div>
-        <p class="muted small" style="margin-bottom:0">En az 1 fotoğraf çekmeden form kaydedilemez.</p></div>
+      ${tes ? '' : `<h2>FOTOĞRAFLAR <span class="req">*</span> <span id="photoCount"></span></h2><div class="card"><div class="photos" id="photos"></div>
+        <p class="muted small" style="margin-bottom:0">En az 1 fotoğraf çekmeden form kaydedilemez.</p></div>`}
       <h2>İMZALAR <span class="req">*</span></h2>
       <div class="card sig">
         <b>${esc(P.sig1)}</b>
@@ -307,7 +315,7 @@
     const sel = $('#place');
     if (sel) sel.onchange = async () => {
       if (!(await ask('<h3>Yer değişsin mi?</h3><p>Girdiğin adetler sıfırlanır. Fotoğraflar ve imzalar kalır.</p>', 'Değiştir'))) { sel.value = d.placeId; return; }
-      const keep = { date: d.date, merkez: d.merkez, sinif: d.sinif, photos: d.photos, teacherName: d.teacherName, teacherSig: d.teacherSig, staffName: d.staffName, staffSig: d.staffSig };
+      const keep = { kind: d.kind, tespitId: d.tespitId, date: d.date, merkez: d.merkez, sinif: d.sinif, photos: d.photos, teacherName: d.teacherName, teacherSig: d.teacherSig, staffName: d.staffName, staffSig: d.staffSig };
       draft = Object.assign(Lib.newDraft(placeById(sel.value), today()), keep); saveDraft(); vNew();
     };
     $$('[data-top]', main).forEach(el => el.oninput = () => { draft[el.dataset.top] = el.value; saveDraft(); });
@@ -356,42 +364,68 @@
     const v = JSON.parse(JSON.stringify(draft));
     v.id = 'v_' + uid(); v.createdAt = new Date().toISOString(); v.place = JSON.parse(JSON.stringify(placeById(draft.placeId)));
     v.merkez = v.merkez.trim(); v.sinif = (v.sinif || '').trim();
+    if (Lib.isTespit(v)) v.date = today();
+    else { v.kind = 'tamir'; if (!v.tespitId) delete v.tespitId; }
     try {
       await Store.put('visits', v);
       if (!settings.staffSig) { settings.staffSig = v.staffSig; await Store.setSetting('staffSig', v.staffSig); }
       if (!settings.staffName && v.staffName) { settings.staffName = v.staffName; await Store.setSetting('staffName', v.staffName); }
       visits.push(v); draft = null; await Store.setSetting('draft', null);
-      toast('Tutanak kaydedildi'); go('detail', v.id);
+      toast(Lib.isTespit(v) ? 'Tespit kaydedildi' : 'Tamir tutanağı kaydedildi'); go('detail', v.id);
     } catch (e) { modal(`<h3>Kaydedilemedi</h3><p>${esc(e.message || 'Telefon hafızası dolu olabilir.')} Form taslak olarak duruyor.</p>`, [{ t: 'Tamam', cls: 'primary' }]); }
+  }
+
+  const tamirOf = t => visits.find(x => x.tespitId === t.id);
+  const tespitOf = v => v.tespitId && visits.find(x => x.id === v.tespitId);
+
+  async function pdfButton(b, v, label) {
+    b.disabled = true; b.textContent = 'PDF hazırlanıyor…';
+    try {
+      const blob = await Pdf.render(v, Store.getPhoto);
+      await share(blob, Lib.pdfName(v));
+    } catch (err) { toast('PDF oluşturulamadı: ' + (err.message || err)); }
+    b.disabled = false; b.textContent = label;
+  }
+
+  async function toTamir(t) {
+    if (draft) {
+      if (!(await ask(`<h3>Yarım kalan form var</h3><p>${esc(draft.merkez || 'Kurs merkezi yazılmadı')}. Tamire geçmek için bu taslak silinir. Girdiği bilgiler ve fotoğrafları gider.</p>`, 'Taslağı sil ve geç', 'danger'))) return;
+      clearTimeout(draftT);
+      for (const id of draft.photos) await Store.del('photos', id).catch(() => {});
+    }
+    draft = Lib.tamirFromTespit(t, today());
+    draft.staffName = settings.staffName || ''; draft.staffSig = settings.staffSig || '';
+    saveDraft(); go('new');
   }
 
   function vDetail(id) {
     const v = visits.find(x => x.id === id); if (!v) return go('list');
+    const tes = Lib.isTespit(v), tm = tes && tamirOf(v), ts = !tes && tespitOf(v);
+    const pdfLabel = tes ? "Tespit PDF'i" : "Tamir PDF'i";
     const lines = k => v[k].filter(r => r.count > 0).map(r => `<div class="row"><span class="nm">${esc(Lib.rowName(r))}</span><b>${r.count} adet</b></div>`).join('') || '<p class="muted" style="margin:6px 0">—</p>';
-    const tes = v.tespit.filter(t => t.trim());
+    const tesl = v.tespit.filter(t => t.trim());
     main.innerHTML = `<button class="ghost" data-go="list" style="padding-left:0">‹ Formlar</button>
       <h1>${esc(v.merkez)} Kurs Merkezi</h1>
-      <p class="muted" style="margin-top:-8px">${Lib.fmtDate(v.date)}${v.sinif ? ' · ' + esc(v.sinif) + ' sınıfı' : ''} · ${esc(v.place.name)}</p>
-      <button class="primary big" id="pdf">PDF'i oluştur ve paylaş</button>
+      <p class="muted" style="margin-top:-8px"><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${tes ? '' : Lib.fmtDate(v.date) + ' · '}${v.sinif ? esc(v.sinif) + ' sınıfı · ' : ''}${esc(v.place.name)}</p>
+      ${tes ? (tm ? `<div class="card" id="tamirDone" style="margin-bottom:10px;cursor:pointer"><b>Tamir yapıldı</b> · ${Lib.fmtDate(tm.date)} <span class="muted">› Tamir tutanağını aç</span></div>`
+        : '<button class="primary big" id="toTamir" style="margin-bottom:10px">Tamire geç</button>') : ''}
+      <button class="${tes && !tm ? 'ghost' : 'primary'} big" id="pdf">${pdfLabel}</button>
+      ${ts ? `<button class="ghost big" id="pdfTespit" style="margin-top:6px">Tespit PDF'i</button>` : ''}
       <h2>${esc(v.place.bakimTitle || 'BAKIMLAR')}</h2><div class="card" style="padding-block:4px">${lines('bakim')}</div>
       <h2>${esc(v.place.parcaTitle || 'PARÇALAR')}</h2><div class="card" style="padding-block:4px">${lines('parca')}</div>
-      ${tes.length ? `<h2>TESPİTLER</h2><div class="card">${tes.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
-      <h2>FOTOĞRAFLAR (${v.photos.length})</h2><div class="photos">${v.photos.map(p => `<div class="ph"><img data-ph="${esc(p)}" alt="Fotoğraf"></div>`).join('')}</div>
+      ${tesl.length ? `<h2>TESPİTLER</h2><div class="card">${tesl.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
+      ${tes ? '' : `<h2>FOTOĞRAFLAR (${v.photos.length})</h2><div class="photos">${v.photos.map(p => `<div class="ph"><img data-ph="${esc(p)}" alt="Fotoğraf"></div>`).join('')}</div>`}
       <h2>İMZALAR</h2><div class="grid">
         <div class="card sig"><b>${esc(v.place.sig1)}</b><span>${esc(v.teacherName || '—')}</span><div class="sigimg"><img src="${esc(v.teacherSig)}" alt="İmza"></div></div>
         <div class="card sig"><b>${esc(v.place.sig2)}</b><span>${esc(v.staffName || '—')}</span><div class="sigimg"><img src="${esc(v.staffSig)}" alt="İmza"></div></div></div>
-      <div class="actions"><button class="danger" id="del">Tutanağı sil</button></div>`;
+      <div class="actions"><button class="danger" id="del">Sil</button></div>`;
     fillPhotos(main);
-    $('#pdf').onclick = async e => {
-      const b = e.currentTarget; b.disabled = true; b.textContent = 'PDF hazırlanıyor…';
-      try {
-        const blob = await Pdf.render(v, Store.getPhoto);
-        await share(blob, Lib.pdfName(v));
-      } catch (err) { toast('PDF oluşturulamadı: ' + (err.message || err)); }
-      b.disabled = false; b.textContent = "PDF'i oluştur ve paylaş";
-    };
+    $('#pdf').onclick = e => pdfButton(e.currentTarget, v, pdfLabel);
+    if (ts) $('#pdfTespit').onclick = e => pdfButton(e.currentTarget, ts, "Tespit PDF'i");
+    if ($('#toTamir')) $('#toTamir').onclick = () => toTamir(v);
+    if (tm) $('#tamirDone').onclick = () => go('detail', tm.id);
     $('#del').onclick = async () => {
-      if (!(await ask(`<h3>Tutanak silinsin mi?</h3><p>${esc(v.merkez)} · ${Lib.fmtDate(v.date)}. Fotoğrafları da silinir, geri alınamaz.</p>`, 'Sil', 'danger'))) return;
+      if (!(await ask(`<h3>${tes ? 'Tespit' : 'Tamir tutanağı'} silinsin mi?</h3><p>${esc(v.merkez)}${tes ? '' : ' · ' + Lib.fmtDate(v.date)}. ${tes ? '' : 'Fotoğrafları da silinir. '}Geri alınamaz.</p>${tm ? `<p><b>Bu tespitin tamir tutanağı var.</b> Tamir tutanağı kalır ama tespit PDF'ini bir daha alamazsın.</p>` : ''}`, 'Sil', 'danger'))) return;
       await Store.del('visits', v.id); for (const p of v.photos) Store.del('photos', p);
       visits = visits.filter(x => x.id !== v.id); toast('Silindi'); go('list');
     };
@@ -404,7 +438,7 @@
 
   function vSum() {
     const f = JSON.parse(sessionStorage.getItem('sf') || '{}');
-    const vs = visits.filter(v => (!f.from || v.date >= f.from) && (!f.to || v.date <= f.to) && (!f.place || v.placeId === f.place));
+    const vs = Lib.onlyTamir(visits).filter(v => (!f.from || v.date >= f.from) && (!f.to || v.date <= f.to) && (!f.place || v.placeId === f.place));
     const t = Lib.totals(vs);
     const bars = (m, cls) => { const max = Math.max(1, ...m.values()); return [...m].sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="bar ${cls}"><span>${esc(n)}</span><b>${c}</b><i><s style="width:${(c / max * 100).toFixed(1)}%"></s></i></div>`).join('') || '<p class="muted">Kayıt yok</p>'; };
     const km = Lib.byMerkez(vs);
@@ -492,6 +526,7 @@
     };
   }
 
+  const VER = 'sf-v12'; // sw.js içindeki CACHE ile aynı olmalı
   async function vMe() {
     main.innerHTML = `<h1>Ayarlar</h1>
       <h2>SERVİS PERSONELİ (SEN)</h2><div class="card sig">
@@ -501,7 +536,7 @@
       <h2>YEDEK</h2><div class="card"><p class="muted small" style="margin-top:0">Kayıtların sadece bu telefonda. Ayda bir yedek al ve Dosyalar'a (iCloud Drive) kaydet. Tablete geçince oradan yükle.</p>
         <div class="grid"><button class="primary" id="bk">Yedek al</button><label class="cam" style="aspect-ratio:auto;min-height:44px;flex-direction:row">Yedekten yükle<input type="file" accept=".json,application/json" id="rs"></label></div>
         <p class="muted small" id="usage" style="margin-bottom:0"></p></div>
-      <p class="muted small pad">${visits.length} tutanak · Servis Formu v1</p>`;
+      <p class="muted small pad">${visits.length} tutanak · Servis Formu · sürüm <span id="ver">${VER}</span></p>`;
     $('#sn').onchange = async e => { settings.staffName = e.target.value.trim(); await Store.setSetting('staffName', settings.staffName); toast('Kaydedildi'); };
     const area = $('#sigArea');
     const drawSig = () => {
