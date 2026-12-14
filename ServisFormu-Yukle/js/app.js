@@ -223,9 +223,10 @@
     for (const v of vs) {
       const m = v.date.slice(0, 7);
       if (m !== month) { if (open) html += '</div>'; month = m; html += `<div class="month">${AYLAR[+m.slice(5) - 1]} ${m.slice(0, 4)}</div><div class="list">`; open = true; }
-      const t = Lib.totals([v]), tes = Lib.isTespit(v), done = tes && tamirOf(v);
+      const t = Lib.totals([v]), tes = Lib.isTespit(v), done = tes && tamirOf(v), sec = Lib.sections(v);
+      const parts = [sec.bakim ? t.bakimSum + ' bakım' : '', sec.parca ? t.parcaSum + ' parça' : '', tes ? (done ? 'Tamir yapıldı' : '') : v.photos.length + ' fotoğraf'].filter(Boolean).join(' · ');
       html += `<div class="it" data-id="${esc(v.id)}"><div class="date"><b>${v.date.slice(8)}</b><span>${AYLAR[+v.date.slice(5, 7) - 1].slice(0, 3)}</span></div>
-        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${t.bakimSum} bakım · ${t.parcaSum} parça${tes ? (done ? ' · Tamir yapıldı' : '') : ' · ' + v.photos.length + ' fotoğraf'}</span></div><span class="muted">›</span></div>`;
+        <div class="tx"><b>${esc(v.merkez)}${v.sinif ? ' · ' + esc(v.sinif) : ''}</b><span><i class="tag${tes ? ' tes' : ''}">${tes ? 'Tespit' : 'Tamir'}</i> ${parts}</span></div><span class="muted">›</span></div>`;
     }
     if (open) html += '</div>';
     if (visits.length && !vs.length) html += '<p class="muted pad">Aramaya uyan form yok.</p>';
@@ -284,17 +285,17 @@
   function vNew() {
     if (!places.length) { main.innerHTML = '<h1>Yeni form</h1><p class="muted">Önce <b>Yerler</b> sekmesinden bir yer ekle.</p>'; return; }
     if (!draft || !placeById(draft.placeId)) startDraft(places[0]);
-    const P = placeById(draft.placeId), d = draft, tes = Lib.isTespit(d);
+    const P = placeById(draft.placeId), d = draft, tes = Lib.isTespit(d), sec = Lib.sections(d);
     main.innerHTML = `<h1>${tes ? 'Tespit tutanağı' : 'Tamir tutanağı'}</h1>
-      ${tes ? '<p class="muted small" style="margin-top:-8px">Tarih ve fotoğraf yok. Kaydettikten sonra <b>Tamire geç</b> ile tamir tutanağına geçersin.</p>' : ''}
+      ${tes ? '<p class="muted small" style="margin-top:-8px">Makine bakımlarını ve değişmesi gereken parçaları yaz. Tarih ve fotoğraf yok. Onay gelince <b>Tamire geç</b> ile tamir tutanağına geçersin.</p>' : ''}
       ${places.length > 1 ? `<label class="f">Yer</label><select id="place">${places.map(p => `<option value="${esc(p.id)}"${p.id === d.placeId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select><div style="height:10px"></div>` : `<p class="muted small" style="margin-top:-8px">${esc(P.name)}</p>`}
       <div class="card grid">
         ${tes ? '' : `<div><label class="f">Tarih</label><input type="date" data-top="date" value="${esc(d.date)}"></div>`}
         <div><label class="f">Kurs merkezi <span class="req">*</span></label><input data-top="merkez" value="${esc(d.merkez)}" placeholder="Örn. Kuruçeşme"></div>
         <div><label class="f">Sınıf</label><input data-top="sinif" value="${esc(d.sinif)}" placeholder="Örn. Moda Tasarım"></div>
       </div>
-      <h2>${esc(P.bakimTitle || 'MAKİNE BAKIMLARI')}</h2><div class="card" style="padding-block:4px">${d.bakim.map((r, i) => rowHTML('bakim', r, i)).join('')}</div>
-      <h2>${esc(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ')}</h2><div class="card" style="padding-block:4px">${d.parca.map((r, i) => rowHTML('parca', r, i)).join('')}</div>
+      ${sec.bakim ? `<h2>${esc(P.bakimTitle || 'MAKİNE BAKIMLARI')}</h2><div class="card" style="padding-block:4px">${d.bakim.map((r, i) => rowHTML('bakim', r, i)).join('')}</div>` : ''}
+      ${sec.parca ? `<h2>${esc(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ')}</h2><div class="card" style="padding-block:4px">${d.parca.map((r, i) => rowHTML('parca', r, i)).join('')}</div>` : ''}
       <h2>${esc(P.tespitTitle || 'TESPİTLER')}</h2><div class="card"><p class="muted small" style="margin-top:0">${esc(P.note)}</p>
         ${d.tespit.map((t, i) => `<div class="tes"><b>${i + 1}.</b><input data-tes="${i}" value="${esc(t)}"></div>`).join('')}</div>
       ${tes ? '' : `<h2>FOTOĞRAFLAR <span class="req">*</span> <span id="photoCount"></span></h2><div class="card"><div class="photos" id="photos"></div>
@@ -365,7 +366,7 @@
     v.id = 'v_' + uid(); v.createdAt = new Date().toISOString(); v.place = JSON.parse(JSON.stringify(placeById(draft.placeId)));
     v.merkez = v.merkez.trim(); v.sinif = (v.sinif || '').trim();
     if (Lib.isTespit(v)) v.date = today();
-    else { v.kind = 'tamir'; if (!v.tespitId) delete v.tespitId; }
+    else if (!v.tespitId) delete v.tespitId;
     try {
       await Store.put('visits', v);
       if (!settings.staffSig) { settings.staffSig = v.staffSig; await Store.setSetting('staffSig', v.staffSig); }
@@ -400,7 +401,7 @@
 
   function vDetail(id) {
     const v = visits.find(x => x.id === id); if (!v) return go('list');
-    const tes = Lib.isTespit(v), tm = tes && tamirOf(v), ts = !tes && tespitOf(v);
+    const tes = Lib.isTespit(v), tm = tes && tamirOf(v), ts = !tes && tespitOf(v), sec = Lib.sections(v);
     const pdfLabel = tes ? "Tespit PDF'i" : "Tamir PDF'i";
     const lines = k => v[k].filter(r => r.count > 0).map(r => `<div class="row"><span class="nm">${esc(Lib.rowName(r))}</span><b>${r.count} adet</b></div>`).join('') || '<p class="muted" style="margin:6px 0">—</p>';
     const tesl = v.tespit.filter(t => t.trim());
@@ -411,8 +412,8 @@
         : '<button class="primary big" id="toTamir" style="margin-bottom:10px">Tamire geç</button>') : ''}
       <button class="${tes && !tm ? 'ghost' : 'primary'} big" id="pdf">${pdfLabel}</button>
       ${ts ? `<button class="ghost big" id="pdfTespit" style="margin-top:6px">Tespit PDF'i</button>` : ''}
-      <h2>${esc(v.place.bakimTitle || 'BAKIMLAR')}</h2><div class="card" style="padding-block:4px">${lines('bakim')}</div>
-      <h2>${esc(v.place.parcaTitle || 'PARÇALAR')}</h2><div class="card" style="padding-block:4px">${lines('parca')}</div>
+      ${sec.bakim ? `<h2>${esc(v.place.bakimTitle || 'BAKIMLAR')}</h2><div class="card" style="padding-block:4px">${lines('bakim')}</div>` : ''}
+      ${sec.parca ? `<h2>${esc(v.place.parcaTitle || 'PARÇALAR')}</h2><div class="card" style="padding-block:4px">${lines('parca')}</div>` : ''}
       ${tesl.length ? `<h2>TESPİTLER</h2><div class="card">${tesl.map((t, i) => `<div>${i + 1}. ${esc(t)}</div>`).join('')}</div>` : ''}
       ${tes ? '' : `<h2>FOTOĞRAFLAR (${v.photos.length})</h2><div class="photos">${v.photos.map(p => `<div class="ph"><img data-ph="${esc(p)}" alt="Fotoğraf"></div>`).join('')}</div>`}
       <h2>İMZALAR</h2><div class="grid">
@@ -438,7 +439,9 @@
 
   function vSum() {
     const f = JSON.parse(sessionStorage.getItem('sf') || '{}');
-    const vs = Lib.onlyTamir(visits).filter(v => (!f.from || v.date >= f.from) && (!f.to || v.date <= f.to) && (!f.place || v.placeId === f.place));
+    const inRange = v => (!f.from || v.date >= f.from) && (!f.to || v.date <= f.to) && (!f.place || v.placeId === f.place);
+    const vs = Lib.mergePairs(visits).filter(inRange), raw = visits.filter(inRange);
+    const nB = raw.filter(v => Lib.sections(v).bakim).length, nP = raw.filter(v => Lib.sections(v).parca).length;
     const t = Lib.totals(vs);
     const bars = (m, cls) => { const max = Math.max(1, ...m.values()); return [...m].sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="bar ${cls}"><span>${esc(n)}</span><b>${c}</b><i><s style="width:${(c / max * 100).toFixed(1)}%"></s></i></div>`).join('') || '<p class="muted">Kayıt yok</p>'; };
     const km = Lib.byMerkez(vs);
@@ -448,7 +451,8 @@
         ${places.length > 1 ? `<div><label class="f">Yer</label><select id="fplace"><option value="">Hepsi</option>${places.map(p => `<option value="${esc(p.id)}"${p.id === f.place ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}</div>
       <div style="height:12px"></div>
       <div class="tiles"><div class="tile"><b>${km.length}</b><span>kurs merkezi</span></div><div class="tile"><b>${t.visits}</b><span>ziyaret</span></div><div class="tile"><b>${t.bakimSum}</b><span>bakılan makine</span></div><div class="tile"><b>${t.parcaSum}</b><span>değişen parça</span></div></div>
-      <button class="primary big" id="xl" style="margin-top:14px"${vs.length ? '' : ' disabled'}>Excel'e aktar</button>
+      <div class="grid" style="margin-top:14px"><button class="primary big" id="xlB"${nB ? '' : ' disabled'}>Bakım Excel'i</button>
+        <button class="primary big" id="xlP"${nP ? '' : ' disabled'}>Yedek Parça Excel'i</button></div>
       <h2>KURS MERKEZLERİ</h2><div class="card scroll" style="padding:4px 0">${km.length ? `<table id="kurslar"><thead><tr><th>Kurs merkezi</th><th>Sınıf</th><th>Ziyaret</th><th>Bakım</th><th>Parça</th></tr></thead>
         <tbody>${km.map(r => `<tr><td>${esc(r.merkez)}</td><td>${r.siniflar}</td><td>${r.visits}</td><td>${r.bakim}</td><td>${r.parca}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Toplam</td><td>${km.reduce((a, r) => a + r.siniflar, 0)}</td><td>${t.visits}</td><td>${t.bakimSum}</td><td>${t.parcaSum}</td></tr></tfoot></table>` : '<p class="muted pad" style="margin:0">Kayıt yok</p>'}</div>
@@ -457,20 +461,19 @@
     const upd = () => { sessionStorage.setItem('sf', JSON.stringify({ from: $('#from').value, to: $('#to').value, place: $('#fplace') ? $('#fplace').value : '' })); vSum(); };
     $('#from').onchange = upd; $('#to').onchange = upd; if ($('#fplace')) $('#fplace').onchange = upd;
     loadXLSX().catch(() => {});
-    $('#xl').onclick = async () => {
+    const xl = async (name, sheets) => {
       try {
         await loadXLSX();
-        const s = Lib.excelSheets(vs), wb = XLSX.utils.book_new();
-        const add = (aoa, name, widths) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = widths; XLSX.utils.book_append_sheet(wb, ws, name); };
-        add(s.ziyaretler, 'Ziyaretler', s.ziyaretler[0].map((h, i) => ({ wch: i < 6 ? 18 : Math.min(28, Math.max(10, h.length * 0.8)) })));
-        add(s.kurslar, 'Kurslar', [{ wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]);
-        add(s.ozet, 'Özet', [{ wch: 24 }, { wch: 32 }, { wch: 10 }]);
-        add(s.aylik, 'Aylık', [{ wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]);
+        const wb = XLSX.utils.book_new();
+        for (const [aoa, sheet, widths] of sheets()) { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = widths || aoa[0].map((h, i) => ({ wch: i < 6 ? 18 : Math.min(28, Math.max(10, String(h).length * 0.9)) })); XLSX.utils.book_append_sheet(wb, ws, sheet); }
         const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
         const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        await share(blob, `Servis-Ozet_${f.from || 'baslangic'}_${f.to || today()}.xlsx`);
+        await share(blob, `${name}_${f.from || 'baslangic'}_${f.to || today()}.xlsx`);
       } catch (e) { toast(e.message || 'Excel oluşturulamadı'); }
     };
+    const kw = [{ wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 10 }];
+    $('#xlB').onclick = () => xl('Bakim', () => { const s = Lib.bakimSheets(raw); return [[s.bakimlar, 'Bakımlar'], [s.kurslar, 'Kurslar', kw]]; });
+    $('#xlP').onclick = () => xl('Yedek-Parca', () => { const s = Lib.parcaSheets(raw); return [[s.parcalar, 'Parçalar'], [s.ozet, 'Parça Toplamı', [{ wch: 32 }, { wch: 10 }]], [s.kurslar, 'Kurslar', kw]]; });
   }
 
   function vPlaces() {
@@ -526,7 +529,7 @@
     };
   }
 
-  const VER = 'sf-v12'; // sw.js içindeki CACHE ile aynı olmalı
+  const VER = 'sf-v14'; // sw.js içindeki CACHE ile aynı olmalı
   async function vMe() {
     main.innerHTML = `<h1>Ayarlar</h1>
       <h2>SERVİS PERSONELİ (SEN)</h2><div class="card sig">

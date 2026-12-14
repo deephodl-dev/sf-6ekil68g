@@ -44,7 +44,6 @@ var Lib = (function () {
 
   // Eski kayıtlarda kind yok: onlar tamir sayılır.
   const isTespit = v => !!v && v.kind === 'tespit';
-  const onlyTamir = visits => visits.filter(v => !isTespit(v));
 
   // Tespitten tamir taslağı: imzalar ve fotoğraflar hariç her şey kopyalanır.
   function tamirFromTespit(t, todayISO) {
@@ -52,10 +51,33 @@ var Lib = (function () {
     return {
       kind: 'tamir', tespitId: t.id, placeId: t.placeId, date: todayISO,
       merkez: t.merkez || '', sinif: t.sinif || '',
-      bakim: c(t.bakim || []), parca: c(t.parca || []), tespit: c(t.tespit || []),
+      bakim: c(t.bakim || []), tespit: c(t.tespit || []),
+      parca: (t.parca || []).map(r => ({ name: r.other ? '' : r.name, count: 0, other: !!r.other })),
       teacherName: t.teacherName || '', teacherSig: '', staffName: '', staffSig: '',
       photos: []
     };
+  }
+
+  // Hangi bölümler kâğıtta var: tespit = bakımlar, tamir = parça değişimleri, eski kayıt = ikisi.
+  const sections = v => ({ bakim: !v || v.kind !== 'tamir', parca: !v || v.kind !== 'tespit' });
+
+  // Toplamlar için: tespit ile ondan geçilen tamir tek ziyaret. Bakım tespitten, parça tamirden;
+  // her kayıt sadece kendi kâğıdındaki bölümü sayar.
+  function mergePairs(visits) {
+    const c = x => JSON.parse(JSON.stringify(x));
+    const zero = rows => (rows || []).map(r => Object.assign({}, r, { count: 0 }));
+    const own = v => { const o = c(v), s = sections(v); if (!s.bakim) o.bakim = zero(o.bakim); if (!s.parca) o.parca = zero(o.parca); return o; };
+    const byId = new Map(visits.map(v => [v.id, v]));
+    const out = [];
+    for (const v of visits) {
+      if (v.kind === 'tamir' && v.tespitId && byId.has(v.tespitId) && isTespit(byId.get(v.tespitId))) continue;
+      if (isTespit(v)) {
+        const m = visits.find(x => x.kind === 'tamir' && x.tespitId === v.id);
+        if (m) { const o = own(m); o.bakim = c(v.bakim || []); out.push(o); continue; }
+      }
+      out.push(own(v));
+    }
+    return out;
   }
 
   function validate(d) {
@@ -94,54 +116,56 @@ var Lib = (function () {
     return d + sep + m + sep + y;
   }
 
-  function excelSheets(visits) {
-    const sorted = visits.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    const keys = { bakim: [], parca: [] };
-    for (const v of sorted) for (const k of ['bakim', 'parca'])
-      for (const r of v[k] || []) {
-        const n = rowName(r);
-        if ((!r.other || num(r.count)) && !keys[k].includes(n)) keys[k].push(n);
-      }
-    const head = ['Tarih', 'Yer', 'Kurs Merkezi', 'Sınıf', 'Usta Öğretici', 'Servis Personeli']
-      .concat(keys.bakim.map(n => 'Bakım - ' + n), ['Toplam Bakım'],
-        keys.parca.map(n => 'Parça - ' + n), ['Toplam Parça', 'Tespitler', 'Fotoğraf']);
-    const z = [head];
-    const tot = { bakim: keys.bakim.map(() => 0), parca: keys.parca.map(() => 0), b: 0, p: 0, f: 0 };
-    for (const v of sorted) {
-      const per = { bakim: keys.bakim.map(() => 0), parca: keys.parca.map(() => 0) };
-      for (const k of ['bakim', 'parca']) for (const r of v[k] || []) {
-        const i = keys[k].indexOf(rowName(r));
-        if (i >= 0) per[k][i] += num(r.count);
-      }
-      const sb = per.bakim.reduce((a, b) => a + b, 0), sp = per.parca.reduce((a, b) => a + b, 0);
-      per.bakim.forEach((c, i) => tot.bakim[i] += c); per.parca.forEach((c, i) => tot.parca[i] += c);
-      tot.b += sb; tot.p += sp; tot.f += (v.photos || []).length;
-      z.push([fmtDate(v.date), (v.place && v.place.name) || '', v.merkez || '', v.sinif || '',
-        v.teacherName || '', v.staffName || ''].concat(per.bakim, [sb], per.parca,
-        [sp, (v.tespit || []).filter(s => String(s).trim()).join(' | '), (v.photos || []).length]));
+  // Tek tür (bakım ya da parça) için satır tablosu: başlık, kayıt başına satır, TOPLAM.
+  function itemTable(recs, k, totalLabel, extraHead, extraFn) {
+    const sorted = recs.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const keys = [];
+    for (const v of sorted) for (const r of v[k] || []) {
+      const n = rowName(r);
+      if ((!r.other || num(r.count)) && !keys.includes(n)) keys.push(n);
     }
-    z.push(['TOPLAM', '', '', '', '', ''].concat(tot.bakim, [tot.b], tot.parca, [tot.p, '', tot.f]));
-
-    const t = totals(sorted);
-    const ozet = [['Toplam ziyaret', t.visits], ['Toplam bakılan makine', t.bakimSum],
-      ['Toplam değişen parça', t.parcaSum], [], ['Tür', 'Kalem', 'Adet']];
-    t.bakim.forEach((c, n) => ozet.push(['Bakım', n, c]));
-    t.parca.forEach((c, n) => ozet.push(['Parça', n, c]));
-
-    const months = new Map();
+    const head = ['Tarih', 'Yer', 'Kurs Merkezi', 'Sınıf', 'Usta Öğretici', 'Servis Personeli'].concat(keys, [totalLabel], extraHead);
+    const rows = [head], tot = keys.map(() => 0), extraTot = extraHead.map(() => '');
+    let sum = 0;
     for (const v of sorted) {
-      const k = (v.date || '').slice(0, 7);
-      const tv = totals([v]);
-      const m = months.get(k) || [k, 0, 0, 0];
-      m[1]++; m[2] += tv.bakimSum; m[3] += tv.parcaSum;
-      months.set(k, m);
+      const per = keys.map(() => 0);
+      for (const r of v[k] || []) { const i = keys.indexOf(rowName(r)); if (i >= 0) per[i] += num(r.count); }
+      const sv = per.reduce((a, b) => a + b, 0);
+      per.forEach((c, i) => tot[i] += c); sum += sv;
+      const ex = extraFn(v);
+      ex.forEach((x, i) => { if (typeof x === 'number') extraTot[i] = (+extraTot[i] || 0) + x; });
+      rows.push([fmtDate(v.date), (v.place && v.place.name) || '', v.merkez || '', v.sinif || '',
+        v.teacherName || '', v.staffName || ''].concat(per, [sv], ex));
     }
-    const km = byMerkez(sorted);
-    const kurslar = [['Kurs Merkezi', 'Sınıf sayısı', 'Ziyaret', 'Bakım', 'Parça']]
-      .concat(km.map(r => [r.merkez, r.siniflar, r.visits, r.bakim, r.parca]));
-    kurslar.push(['TOPLAM', km.reduce((a, r) => a + r.siniflar, 0), t.visits, t.bakimSum, t.parcaSum]);
-    ozet.unshift(['Kurs merkezi sayısı', km.length]);
-    return { ziyaretler: z, ozet, kurslar, aylik: [['Ay', 'Ziyaret', 'Bakım', 'Parça']].concat([...months.values()]) };
+    rows.push(['TOPLAM', '', '', '', '', ''].concat(tot, [sum], extraTot));
+    return { rows, keys, tot, sum };
+  }
+  const tesLines = v => (v.tespit || []).filter(x => String(x).trim()).join(' | ');
+  function kursTable(recs, k, label) {
+    const km = byMerkez(recs);
+    return [['Kurs Merkezi', 'Sınıf sayısı', 'Ziyaret', label]]
+      .concat(km.map(r => [r.merkez, r.siniflar, r.visits, r[k]]),
+        [['TOPLAM', km.reduce((a, r) => a + r.siniflar, 0), km.reduce((a, r) => a + r.visits, 0), km.reduce((a, r) => a + r[k], 0)]]);
+  }
+
+  // Bakım Excel'i: tespitler ve eski kayıtlar
+  function bakimSheets(visits) {
+    const recs = visits.filter(v => sections(v).bakim);
+    return {
+      bakimlar: itemTable(recs, 'bakim', 'Toplam Bakım', ['Değişimi gereken parçalar'], v => [tesLines(v)]).rows,
+      kurslar: kursTable(recs, 'bakim', 'Bakım')
+    };
+  }
+
+  // Yedek parça Excel'i: tamirler ve eski kayıtlar
+  function parcaSheets(visits) {
+    const recs = visits.filter(v => sections(v).parca);
+    const t = itemTable(recs, 'parca', 'Toplam Parça', ['Değişimi gereken parçalar', 'Fotoğraf'], v => [tesLines(v), (v.photos || []).length]);
+    return {
+      parcalar: t.rows,
+      ozet: [['Parça', 'Adet']].concat(t.keys.map((n, i) => [n, t.tot[i]]).filter(r => r[1]), [['TOPLAM', t.sum]]),
+      kurslar: kursTable(recs, 'parca', 'Parça')
+    };
   }
 
   function pdfName(v) {
@@ -220,5 +244,5 @@ var Lib = (function () {
     return { added, skipped };
   }
 
-  return { IZMIT_PLACE, newDraft, validate, totals, excelSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez, isTespit, onlyTamir, tamirFromTespit };
+  return { IZMIT_PLACE, newDraft, validate, totals, bakimSheets, parcaSheets, fillIntro, fmtDate, safeName, buildPdf, mergeBackup, rowName, pdfName, byMerkez, isTespit, tamirFromTespit, sections, mergePairs };
 })();

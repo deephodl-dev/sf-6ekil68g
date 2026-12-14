@@ -47,8 +47,9 @@ var Pdf = (function () {
 
     font(g, 19, false, true);
     const noteLines = wrap(g, P.note || '', W - 2 * M);
-    const nRows = v.bakim.length + v.parca.length + v.tespit.length;
-    const fixed = 3 * 58 + noteLines.length * 26 + 16 + 250;
+    const sec = Lib.sections(v);
+    const nRows = (sec.bakim ? v.bakim.length : 0) + (sec.parca ? v.parca.length : 0) + v.tespit.length;
+    const fixed = ((sec.bakim ? 1 : 0) + (sec.parca ? 1 : 0) + 1) * 58 + noteLines.length * 26 + 16 + 250;
     const rowH = Math.max(28, Math.min(44, (H - M - y - fixed) / nRows));
 
     function table(title, rows, word) {
@@ -67,8 +68,8 @@ var Pdf = (function () {
         y += rowH;
       }
     }
-    table(P.bakimTitle || 'MAKİNE BAKIMLARI', v.bakim, P.bakimWord || 'Bakım');
-    table(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ', v.parca, P.parcaWord || 'Değişim');
+    if (sec.bakim) table(P.bakimTitle || 'MAKİNE BAKIMLARI', v.bakim, P.bakimWord || 'Bakım');
+    if (sec.parca) table(P.parcaTitle || 'PARÇA DEĞİŞİMLERİ', v.parca, P.parcaWord || 'Değişim');
 
     y += 14; font(g, 24, true); center(g, P.tespitTitle || '', y + 30); y += 52;
     font(g, 19, false, true); for (const l of noteLines) { g.fillText(l, M, y); y += 26; }
